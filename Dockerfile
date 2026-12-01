@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build stage — pinned JDK matches CI and local Maven (Java 17 LTS)
-FROM eclipse-temurin:17.0.13_11-jdk-jammy AS build
+FROM eclipse-temurin:17.0.21.1_2-jdk-jammy AS build
 WORKDIR /workspace
 
 COPY mvnw .
@@ -14,7 +14,7 @@ COPY src src
 RUN ./mvnw -B -ntp -Dmaven.test.skip=true clean package
 
 # Runtime stage
-FROM eclipse-temurin:17.0.13_11-jre-jammy AS runtime
+FROM eclipse-temurin:17.0.21.1_2-jre-jammy AS runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

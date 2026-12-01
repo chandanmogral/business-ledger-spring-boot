@@ -29,7 +29,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health
       base-path: /actuator
   endpoint:
     health:
@@ -45,6 +45,10 @@ management:
     mappings:
       enabled: false
     heapdump:
+      enabled: false
+    info:
+      enabled: false
+    metrics:
       enabled: false
   health:
     db:

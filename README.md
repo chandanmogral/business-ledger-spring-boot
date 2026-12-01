@@ -8,14 +8,14 @@ Flyway, Docker Compose for local development, and CI build verification.
 
 | Component | Version |
 |-----------|---------|
-| Java (LTS) | **17** — tested with JDK 17.0.6; container uses `eclipse-temurin:17.0.13_11` |
-| Spring Boot | **3.5.9** (via Maven parent BOM) |
+| Java (LTS) | **17** — Adoptium/Temurin **17.0.21+9**; container `eclipse-temurin:17.0.21.1_2-jammy` |
+| Spring Boot | **3.5.16** (Maven Central parent BOM) |
 | PostgreSQL (local Compose) | **16.6** (`postgres:16.6-bookworm`) |
 | Maven Wrapper | **3.9.9** (generated; use `./mvnw`) |
 
 ## Prerequisites
 
-- JDK 17
+- JDK **17** (Temurin **17.0.21** or compatible 17.x patch)
 - Docker with Compose v2 (for the full local stack)
 - Optional: PostgreSQL 16+ if you run the API on the host without Compose
 
@@ -28,8 +28,12 @@ docker compose up --build
 
 The API waits until PostgreSQL is healthy, then Flyway runs migrations on startup.
 
-- App health: `http://localhost:8080/api/v1/health`
-- Readiness: `http://localhost:8080/actuator/health/readiness`
+Compose publishes **API and PostgreSQL ports on `127.0.0.1` only** (not the LAN). The API still connects to Postgres via the internal hostname `db`.
+
+- App health: `http://127.0.0.1:8080/api/v1/health`
+- Readiness: `http://127.0.0.1:8080/actuator/health/readiness`
+
+Actuator exposes **`health` only** on the app port (no public `metrics` until access control or an internal scrape path is designed).
 
 **Local Compose is for developer convenience only** — not the production hosting or HA design.
 

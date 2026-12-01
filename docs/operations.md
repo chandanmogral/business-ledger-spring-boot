@@ -9,7 +9,8 @@
 | `GET /actuator/health/readiness` | Readiness (includes DB when configured) |
 
 Actuator exposes **no detailed health components** to unauthenticated callers (`show-details: never`).
-Sensitive actuator endpoints (env, beans, heap dump, etc.) are disabled.
+Sensitive actuator endpoints (env, beans, heap dump, `metrics`, `info`, etc.) are disabled or not web-exposed.
+Only `health` is included in `management.endpoints.web.exposure.include`.
 
 ## Required environment variables (runtime)
 
@@ -28,4 +29,10 @@ passwords, SQL bind parameters, or financial amounts until redaction policies ex
 
 ## Metrics
 
-Basic JVM and HTTP metrics via Actuator `metrics`. Scraping integrations are deferred to deployment phases.
+JVM/HTTP metrics are **not** exposed on the public application port in Phase 1. Enable scraping later via an
+internal network path or after authentication/access-control is in place.
+
+## Local Compose networking
+
+Docker Compose binds published ports to **`127.0.0.1`** (API and PostgreSQL). This limits exposure to the developer
+machine; it is not a substitute for production network policy.
