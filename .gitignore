@@ -1,0 +1,30 @@
+# Local environment and secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Build output
+/target/
+*.jar
+*.war
+!/.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log

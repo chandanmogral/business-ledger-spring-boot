@@ -1,0 +1,11 @@
+# Local developer profile — pair with compose.yaml or a local PostgreSQL instance.
+spring:
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/business_ledger}
+    username: ${DATABASE_USERNAME:business_ledger}
+    password: ${DATABASE_PASSWORD:local_dev_only}
+
+logging:
+  level:
+    org.springframework.web: INFO
+    org.flywaydb: INFO
