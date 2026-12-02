@@ -55,7 +55,7 @@ On Windows: `mvnw.cmd spring-boot:run`.
 ./mvnw -B -ntp -Dmaven.test.skip=true clean package
 ```
 
-Tests are intentionally skipped in Phase 1 CI and documented build; a test suite comes later.
+Run the full suite with `./mvnw test` (requires Docker for Testcontainers). See [docs/testing.md](docs/testing.md).
 
 ## Configuration
 
@@ -110,9 +110,18 @@ Local JWT material: copy or generate `jwt-dev-combined.pem` into gitignored **`.
 
 Run with `SPRING_PROFILES_ACTIVE=local` and configured `WEBAUTHN_*` / `JWT_*` variables (see `.env.example`).
 
+## Phase 4 (journal and ledger API)
+
+**Delivered:** ledger-scoped paise API (events, transfers, balances, history, reversals with path `ledgerId` binding), org CoA, idempotency (V7/V8), plus **legacy** org `/journal-entries` decimal API for compatibility.
+
+Docs: [phase-4-implementation-plan.md](docs/phase-4-implementation-plan.md), [roadmap gap analysis](docs/phase-4-roadmap-gap-analysis.md), [legacy journal deprecation stages](docs/legacy-journal-api-deprecation.md), [ADR-0003](docs/decisions/ADR-0003-organization-general-ledger.md), [openapi-phase4.yaml](docs/openapi-phase4.yaml).
+
+**Phase 5 (in progress):** [reports overview/activity](docs/phase-5-readiness.md), [openapi-phase5.yaml](docs/openapi-phase5.yaml).
+
 ## Deferred to later phases
 
-- Organization user provisioning API (Phase 3)
-- Businesses, full ledger CRUD, journal, accounting, reports
+- Phase 5 reports/exports; Phase 6 staging/hosting; Phase 7 Flutter API handoff
+- Formal `business` entity API (Phase 3 partial)
+- Platform org provisioning HTTP API
 - Production login domain / mobile associated domains
-- Cloud deployment topology and secrets management
+- Removal of legacy org journal API (staged — see deprecation doc)

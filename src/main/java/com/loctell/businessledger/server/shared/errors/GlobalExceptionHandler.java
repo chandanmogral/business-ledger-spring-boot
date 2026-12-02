@@ -40,6 +40,19 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.NOT_FOUND, "Not Found", "Resource not found", request);
     }
 
+    @ExceptionHandler(com.loctell.businessledger.server.ledger.idempotency.IdempotencyConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleIdempotencyConflict(
+            com.loctell.businessledger.server.ledger.idempotency.IdempotencyConflictException ex,
+            HttpServletRequest request) {
+        return buildResponse(HttpStatus.CONFLICT, "Conflict", "Idempotency key conflict", request);
+    }
+
+    @ExceptionHandler(com.loctell.businessledger.server.ledger.LedgerValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleLedgerValidation(
+            com.loctell.businessledger.server.ledger.LedgerValidationException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.BAD_REQUEST, "Bad Request", "Request validation failed", request);
+    }
+
     @ExceptionHandler({
         WebAuthnPasskeyService.WebAuthnException.class,
         SessionTokenService.SessionException.class,

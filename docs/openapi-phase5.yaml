@@ -1,0 +1,46 @@
+openapi: 3.0.3
+info:
+  title: Business Ledger API — reports (Phase 5 foundation)
+  version: 0.5.0
+  description: |
+    Read-only aggregates in integer paise. Date boundaries use `entry_date` inclusive (`fromDate`..`toDate`).
+paths:
+  /api/v1/organizations/{organizationId}/reports/overview:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Visible ledger balances and org total (paise)
+  /api/v1/organizations/{organizationId}/reports/activity:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Org-wide activity (org admin; sums visible ledgers in range)
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: toDate
+          required: true
+          schema: { type: string, format: date }
+  /api/v1/organizations/{organizationId}/reports/ledgers/{ledgerId}/activity:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Ledger primary-account net movement and entry count in range
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: toDate
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: entryEvent
+          schema: { type: string }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

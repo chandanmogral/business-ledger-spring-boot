@@ -1,0 +1,442 @@
+package com.loctell.businessledger.server.ledgers;
+
+import com.loctell.businessledger.server.audit.persistence.AuditEventRepository;
+import com.loctell.businessledger.server.ledger.JournalEntryService;
+import com.loctell.businessledger.server.ledger.JournalEntryService.EntryWithLines;
+import com.loctell.businessledger.server.ledger.LedgerValidationException;
+import com.loctell.businessledger.server.ledger.MoneyPaise;
+import com.loctell.businessledger.server.ledger.ChartOfAccountsService;
+import com.loctell.businessledger.server.ledger.domain.JournalEntry;
+import com.loctell.businessledger.server.ledger.domain.JournalEntryLine;
+import com.loctell.businessledger.server.ledger.domain.JournalEntryStatus;
+import com.loctell.businessledger.server.ledger.idempotency.JournalIdempotencyGuard;
+import com.loctell.businessledger.server.ledger.idempotency.JournalRequestCanonicalizer;
+import com.loctell.businessledger.server.ledger.idempotency.JournalWriteOperation;
+import com.loctell.businessledger.server.ledger.persistence.JournalEntryRepository;
+import com.loctell.businessledger.server.ledger.persistence.JournalEntryRepository.LedgerDirectionSign;
+import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
+import com.loctell.businessledger.server.ledgers.domain.LedgerAccountRole;
+import com.loctell.businessledger.server.ledgers.domain.LedgerDirection;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerAccountRoleRepository;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository.LedgerRow;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerTransferRepository;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerTransferRepository.TransferRow;
+import com.loctell.businessledger.server.ledgers.persistence.OrgBankAccountRepository;
+import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
+import com.loctell.businessledger.server.organizations.domain.OrgRole;
+import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class LedgerJournalService {
+
+    private final AuthorizationService authorizationService;
+    private final OrganizationMembershipRepository membershipRepository;
+    private final LedgerRepository ledgerRepository;
+    private final LedgerAccountRoleRepository ledgerAccountRoleRepository;
+    private final OrgBankAccountRepository orgBankAccountRepository;
+    private final LedgerTransferRepository ledgerTransferRepository;
+    private final JournalEntryRepository journalEntryRepository;
+    private final ChartOfAccountsService chartOfAccountsService;
+    private final JournalIdempotencyGuard idempotencyGuard;
+    private final AuditEventRepository auditEventRepository;
+    private final JournalEntryService journalEntryService;
+
+    public LedgerJournalService(
+            AuthorizationService authorizationService,
+            OrganizationMembershipRepository membershipRepository,
+            LedgerRepository ledgerRepository,
+            LedgerAccountRoleRepository ledgerAccountRoleRepository,
+            OrgBankAccountRepository orgBankAccountRepository,
+            LedgerTransferRepository ledgerTransferRepository,
+            JournalEntryRepository journalEntryRepository,
+            ChartOfAccountsService chartOfAccountsService,
+            JournalIdempotencyGuard idempotencyGuard,
+            AuditEventRepository auditEventRepository,
+            JournalEntryService journalEntryService) {
+        this.authorizationService = authorizationService;
+        this.membershipRepository = membershipRepository;
+        this.ledgerRepository = ledgerRepository;
+        this.ledgerAccountRoleRepository = ledgerAccountRoleRepository;
+        this.orgBankAccountRepository = orgBankAccountRepository;
+        this.ledgerTransferRepository = ledgerTransferRepository;
+        this.journalEntryRepository = journalEntryRepository;
+        this.chartOfAccountsService = chartOfAccountsService;
+        this.idempotencyGuard = idempotencyGuard;
+        this.auditEventRepository = auditEventRepository;
+        this.journalEntryService = journalEntryService;
+    }
+
+    public record LedgerDetail(LedgerRow ledger, long balancePaise) {}
+
+    public record LedgerHistoryPage(List<EntryWithLines> entries, int page, int size) {}
+
+    public record TransferDetail(TransferRow transfer, EntryWithLines outbound, EntryWithLines inbound) {}
+
+    public List<LedgerDetail> listLedgers(UUID callerId, UUID organizationId) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        boolean orgAdmin =
+                membershipRepository
+                        .findActiveMembership(organizationId, callerId)
+                        .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                        .orElse(false);
+        return ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
+                .map(row -> new LedgerDetail(row, balanceFor(callerId, organizationId, row)))
+                .toList();
+    }
+
+    public LedgerDetail getLedger(UUID callerId, UUID organizationId, UUID ledgerId) {
+        authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
+        LedgerRow ledger =
+                ledgerRepository
+                        .findByOrganizationAndId(organizationId, ledgerId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        return new LedgerDetail(ledger, balanceFor(callerId, organizationId, ledger));
+    }
+
+    @Transactional
+    public LedgerRow createLedger(
+            UUID callerId,
+            UUID organizationId,
+            String displayName,
+            String businessLabel,
+            LedgerDirection direction,
+            UUID orgBankAccountId,
+            Map<String, UUID> roleAccounts) {
+        authorizationService.requireOrganizationAdmin(callerId, organizationId);
+        chartOfAccountsService.requireActiveAccount(organizationId, orgBankAccountId);
+        orgBankAccountRepository.setBankAccount(organizationId, orgBankAccountId);
+        UUID ledgerId =
+                ledgerRepository.insert(
+                        organizationId, displayName.trim(), blankToNull(businessLabel), direction);
+        applyRoleMappings(organizationId, ledgerId, direction, roleAccounts);
+        auditEventRepository.record(
+                callerId, organizationId, "LEDGER_CREATED", "ledger", ledgerId.toString(), null);
+        return ledgerRepository.findByOrganizationAndId(organizationId, ledgerId).orElseThrow();
+    }
+
+    public LedgerHistoryPage ledgerHistory(
+            UUID callerId,
+            UUID organizationId,
+            UUID ledgerId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String entryEvent,
+            int page,
+            int size) {
+        authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw LedgerValidationException.badRequest("fromDate must be on or before toDate");
+        }
+        int limit = Math.min(Math.max(size, 1), 100);
+        int offset = Math.max(page, 0) * limit;
+        String eventFilter = entryEvent == null || entryEvent.isBlank() ? null : entryEvent.trim();
+        if (eventFilter != null) {
+            try {
+                EntryEventType.valueOf(eventFilter);
+            } catch (IllegalArgumentException e) {
+                throw LedgerValidationException.badRequest("Unknown entryEvent filter");
+            }
+        }
+        List<JournalEntry> headers =
+                journalEntryRepository.listPostedByLedger(
+                        organizationId, ledgerId, fromDate, toDate, eventFilter, limit, offset);
+        List<UUID> ids = headers.stream().map(JournalEntry::id).toList();
+        Map<UUID, List<JournalEntryLine>> linesById = journalEntryRepository.findLinesByEntryIds(ids);
+        List<EntryWithLines> entries =
+                headers.stream().map(h -> new EntryWithLines(h, linesById.getOrDefault(h.id(), List.of()))).toList();
+        return new LedgerHistoryPage(entries, page, limit);
+    }
+
+    public EntryWithLines getLedgerEntry(UUID callerId, UUID organizationId, UUID ledgerId, UUID entryId) {
+        authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
+        JournalEntry header =
+                journalEntryRepository
+                        .findPostedByLedgerAndId(organizationId, ledgerId, entryId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        List<JournalEntryLine> lines = journalEntryRepository.findLinesByEntryId(entryId);
+        return new EntryWithLines(header, lines);
+    }
+
+    @Transactional
+    public EntryWithLines postEvent(
+            UUID callerId,
+            UUID organizationId,
+            UUID ledgerId,
+            EntryEventType eventType,
+            long amountPaise,
+            LocalDate entryDate,
+            String description,
+            String reference,
+            String idempotencyKey) {
+        authorizationService.requireLedgerManage(callerId, organizationId, ledgerId);
+        LedgerRow ledger =
+                ledgerRepository
+                        .findByOrganizationAndId(organizationId, ledgerId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        if (ledger.direction() == null || !eventType.allowedFor(ledger.direction())) {
+            throw LedgerValidationException.badRequest("Event type not allowed for ledger direction");
+        }
+        if (eventType == EntryEventType.TRANSFER_IN || eventType == EntryEventType.TRANSFER_OUT) {
+            throw LedgerValidationException.badRequest("Use transfer API for inter-ledger movements");
+        }
+        long paise = MoneyPaise.requirePositivePaise(amountPaise);
+        byte[] digest =
+                JournalRequestCanonicalizer.postEventDigest(
+                        ledgerId, eventType.name(), paise, entryDate, description, reference);
+        var retry =
+                idempotencyGuard.findRetryMatch(organizationId, idempotencyKey, JournalWriteOperation.POST_EVENT, digest);
+        if (retry.isPresent()) {
+            return new EntryWithLines(retry.get().entry(), retry.get().lines());
+        }
+        UUID bank =
+                orgBankAccountRepository
+                        .findBankAccount(organizationId)
+                        .orElseThrow(
+                                () ->
+                                        LedgerValidationException.badRequest(
+                                                "Organization bank account is not configured"));
+        Map<LedgerAccountRole, UUID> roles = ledgerAccountRoleRepository.loadRoles(organizationId, ledgerId);
+        var paiseLines =
+                LedgerEventPostingRules.buildEventLines(eventType, ledger.direction(), paise, roles, bank);
+        for (LedgerEventPostingRules.PaiseLine line : paiseLines) {
+            chartOfAccountsService.requireActiveAccount(organizationId, line.accountId());
+        }
+        Instant postedAt = Instant.now();
+        JournalEntry entry =
+                journalEntryRepository.insertLedgerPosted(
+                        organizationId,
+                        ledgerId,
+                        eventType.name(),
+                        paise,
+                        null,
+                        entryDate,
+                        description.trim(),
+                        blankToNull(reference),
+                        callerId,
+                        callerId,
+                        postedAt);
+        List<JournalEntryLine> lines = LedgerEventPostingRules.toJournalLines(organizationId, entry.id(), paiseLines);
+        journalEntryRepository.insertLines(organizationId, entry.id(), lines);
+        var resolved =
+                idempotencyGuard.registerOrResolve(
+                        organizationId, idempotencyKey, JournalWriteOperation.POST_EVENT, digest, entry.id());
+        if (resolved.entry().id().equals(entry.id())) {
+            auditEventRepository.record(
+                    callerId,
+                    organizationId,
+                    "LEDGER_EVENT_POSTED",
+                    "journal_entry",
+                    entry.id().toString(),
+                    eventType.name());
+        }
+        return new EntryWithLines(resolved.entry(), resolved.lines());
+    }
+
+    @Transactional
+    public TransferDetail transfer(
+            UUID callerId,
+            UUID organizationId,
+            UUID sourceLedgerId,
+            UUID destinationLedgerId,
+            long amountPaise,
+            LocalDate entryDate,
+            String description,
+            String reference,
+            String idempotencyKey) {
+        if (sourceLedgerId.equals(destinationLedgerId)) {
+            throw LedgerValidationException.badRequest("Source and destination ledgers must differ");
+        }
+        authorizationService.requireLedgerManage(callerId, organizationId, sourceLedgerId);
+        authorizationService.requireLedgerManage(callerId, organizationId, destinationLedgerId);
+        LedgerRow source =
+                ledgerRepository
+                        .findByOrganizationAndId(organizationId, sourceLedgerId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        LedgerRow destination =
+                ledgerRepository
+                        .findByOrganizationAndId(organizationId, destinationLedgerId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        long paise = MoneyPaise.requirePositivePaise(amountPaise);
+        byte[] digest =
+                JournalRequestCanonicalizer.transferDigest(
+                        sourceLedgerId, destinationLedgerId, paise, entryDate, description, reference);
+        var existing =
+                idempotencyGuard.findRetryMatch(organizationId, idempotencyKey, JournalWriteOperation.TRANSFER, digest);
+        if (existing.isPresent()) {
+            return loadTransferByEntry(organizationId, existing.get().entry());
+        }
+        UUID bank =
+                orgBankAccountRepository
+                        .findBankAccount(organizationId)
+                        .orElseThrow(
+                                () ->
+                                        LedgerValidationException.badRequest(
+                                                "Organization bank account is not configured"));
+        Map<LedgerAccountRole, UUID> sourceRoles =
+                ledgerAccountRoleRepository.loadRoles(organizationId, sourceLedgerId);
+        Map<LedgerAccountRole, UUID> destRoles =
+                ledgerAccountRoleRepository.loadRoles(organizationId, destinationLedgerId);
+        var outLines =
+                LedgerEventPostingRules.buildEventLines(
+                        EntryEventType.TRANSFER_OUT, source.direction(), paise, sourceRoles, bank);
+        var inLines =
+                LedgerEventPostingRules.buildEventLines(
+                        EntryEventType.TRANSFER_IN, destination.direction(), paise, destRoles, bank);
+        Instant postedAt = Instant.now();
+        JournalEntry outbound =
+                journalEntryRepository.insertLedgerPosted(
+                        organizationId,
+                        sourceLedgerId,
+                        EntryEventType.TRANSFER_OUT.name(),
+                        paise,
+                        null,
+                        entryDate,
+                        description.trim(),
+                        blankToNull(reference),
+                        callerId,
+                        callerId,
+                        postedAt);
+        JournalEntry inbound =
+                journalEntryRepository.insertLedgerPosted(
+                        organizationId,
+                        destinationLedgerId,
+                        EntryEventType.TRANSFER_IN.name(),
+                        paise,
+                        null,
+                        entryDate,
+                        description.trim(),
+                        blankToNull(reference),
+                        callerId,
+                        callerId,
+                        postedAt);
+        List<JournalEntryLine> outboundJournal =
+                LedgerEventPostingRules.toJournalLines(organizationId, outbound.id(), outLines);
+        List<JournalEntryLine> inboundJournal =
+                LedgerEventPostingRules.toJournalLines(organizationId, inbound.id(), inLines);
+        journalEntryRepository.insertLines(organizationId, outbound.id(), outboundJournal);
+        journalEntryRepository.insertLines(organizationId, inbound.id(), inboundJournal);
+        UUID transferId =
+                ledgerTransferRepository.insert(
+                        organizationId, sourceLedgerId, destinationLedgerId, paise, outbound.id(), inbound.id());
+        journalEntryRepository.updateTransferId(organizationId, outbound.id(), transferId);
+        journalEntryRepository.updateTransferId(organizationId, inbound.id(), transferId);
+        idempotencyGuard.registerOrResolve(
+                organizationId, idempotencyKey, JournalWriteOperation.TRANSFER, digest, outbound.id());
+        auditEventRepository.record(
+                callerId, organizationId, "LEDGER_TRANSFER", "ledger_transfer", transferId.toString(), null);
+        TransferRow row = ledgerTransferRepository.findById(organizationId, transferId).orElseThrow();
+        return new TransferDetail(row, new EntryWithLines(outbound, outboundJournal), new EntryWithLines(inbound, inboundJournal));
+    }
+
+    public TransferDetail getTransfer(UUID callerId, UUID organizationId, UUID transferId) {
+        TransferRow row =
+                ledgerTransferRepository
+                        .findById(organizationId, transferId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        authorizationService.requireLedgerRead(callerId, organizationId, row.sourceLedgerId());
+        authorizationService.requireLedgerRead(callerId, organizationId, row.destinationLedgerId());
+        EntryWithLines outbound =
+                journalEntryService.getEntry(callerId, organizationId, row.outboundEntryId());
+        EntryWithLines inbound =
+                journalEntryService.getEntry(callerId, organizationId, row.inboundEntryId());
+        return new TransferDetail(row, outbound, inbound);
+    }
+
+    @Transactional
+    public EntryWithLines reverseLedgerEntry(
+            UUID callerId,
+            UUID organizationId,
+            UUID routeLedgerId,
+            UUID entryId,
+            String description,
+            String reference,
+            String reversalReason,
+            String idempotencyKey) {
+        JournalEntry original =
+                journalEntryRepository
+                        .findByOrganizationAndId(organizationId, entryId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        if (original.ledgerId() == null || !original.ledgerId().equals(routeLedgerId)) {
+            throw AuthorizationService.AuthorizationException.forbidden();
+        }
+        authorizationService.requireLedgerManage(callerId, organizationId, original.ledgerId());
+        return journalEntryService.reversePosted(
+                callerId, organizationId, entryId, description, reference, reversalReason, idempotencyKey);
+    }
+
+    private long balanceFor(UUID callerId, UUID organizationId, LedgerRow ledger) {
+        authorizationService.requireLedgerRead(callerId, organizationId, ledger.id());
+        UUID primary =
+                ledgerAccountRoleRepository
+                        .findAccountId(organizationId, ledger.id(), LedgerAccountRole.PRIMARY)
+                        .orElse(null);
+        if (primary == null || ledger.direction() == null) {
+            return 0L;
+        }
+        LedgerDirectionSign sign =
+                ledger.direction() == LedgerDirection.RECEIVABLE
+                        ? LedgerDirectionSign.RECEIVABLE
+                        : LedgerDirectionSign.PAYABLE;
+        return journalEntryRepository.netPaiseOnPrimaryAccount(organizationId, primary, ledger.id(), sign);
+    }
+
+    private TransferDetail loadTransferByEntry(UUID organizationId, JournalEntry entry) {
+        if (entry.transferId() == null) {
+            throw LedgerValidationException.badRequest("Transfer not linked");
+        }
+        TransferRow row = ledgerTransferRepository.findById(organizationId, entry.transferId()).orElseThrow();
+        var outbound = journalEntryRepository.findByOrganizationAndId(organizationId, row.outboundEntryId()).orElseThrow();
+        var inbound = journalEntryRepository.findByOrganizationAndId(organizationId, row.inboundEntryId()).orElseThrow();
+        return new TransferDetail(
+                row,
+                new EntryWithLines(outbound, journalEntryRepository.findLinesByEntryId(outbound.id())),
+                new EntryWithLines(inbound, journalEntryRepository.findLinesByEntryId(inbound.id())));
+    }
+
+    private void applyRoleMappings(
+            UUID organizationId, UUID ledgerId, LedgerDirection direction, Map<String, UUID> roleAccounts) {
+        Map<String, UUID> incoming = roleAccounts == null ? Map.of() : roleAccounts;
+        Map<LedgerAccountRole, UUID> resolved = new HashMap<>();
+        for (LedgerAccountRole role : LedgerAccountRole.values()) {
+            if (incoming.containsKey(role.name())) {
+                resolved.put(role, incoming.get(role.name()));
+            }
+        }
+        UUID primary = resolved.get(LedgerAccountRole.PRIMARY);
+        if (primary == null) {
+            throw LedgerValidationException.badRequest("PRIMARY account role is required");
+        }
+        chartOfAccountsService.requireActiveAccount(organizationId, primary);
+        for (var e : resolved.entrySet()) {
+            chartOfAccountsService.requireActiveAccount(organizationId, e.getValue());
+            ledgerAccountRoleRepository.upsertRole(organizationId, ledgerId, e.getKey(), e.getValue());
+        }
+        if (direction == LedgerDirection.RECEIVABLE) {
+            requireRole(resolved, LedgerAccountRole.SALES, LedgerAccountRole.OPENING_BALANCE);
+        } else {
+            requireRole(resolved, LedgerAccountRole.EXPENSE, LedgerAccountRole.OPENING_BALANCE);
+        }
+    }
+
+    private static void requireRole(Map<LedgerAccountRole, UUID> roles, LedgerAccountRole... required) {
+        for (LedgerAccountRole role : required) {
+            if (!roles.containsKey(role)) {
+                throw LedgerValidationException.badRequest("Missing required role: " + role.name());
+            }
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

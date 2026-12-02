@@ -18,9 +18,9 @@ review, not by separate Maven modules yet.
 | `platform` | Platform admin grant (not org membership) |
 | `organizations` | Tenants, membership, authorization services |
 | `businesses` | Business entities (later) |
-| `ledgers` | Minimal ledger identity rows + access grants (Phase 2); definitions/balances later |
-| `journal` | Journal entries and posting (later) |
-| `reports` | Read models and reporting (later) |
+| `ledgers` | Ledger definitions, grants, ledger-scoped journal API, transfers (Phase 4, V8) |
+| `ledger` | Organization chart of accounts, legacy org journal drafts, shared posting services |
+| `reports` | Read models and reporting (**Phase 5 — next**) |
 | `audit` | Immutable audit trail (later) |
 
 ## Dependency direction
@@ -55,4 +55,4 @@ See [security.md](security.md) and [openapi-phase2.yaml](openapi-phase2.yaml).
 
 ## Still deferred
 
-Business CRUD, journal posting, reports, org provisioning APIs (Phase 3+).
+Business CRUD, platform org provisioning HTTP API, reports/exports (Phase 3 partial, **Phase 5 next**). Ledger-scoped journal is implemented; legacy org `/journal-entries` retained per [legacy-journal-api-deprecation.md](legacy-journal-api-deprecation.md).

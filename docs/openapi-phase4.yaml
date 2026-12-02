@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: Business Ledger API — general ledger and ledgers (Phase 4)
+  version: 0.4.1
+  description: |
+    **Preferred financial writes:** ledger-scoped routes under `/ledgers` with integer paise.
+    Organization `/journal-entries` routes are legacy decimal-major compatibility (see docs/legacy-journal-api-deprecation.md).
+paths:
+  /api/v1/organizations/{organizationId}/ledgers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List ledgers visible to caller (with balancePaise)
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create ledger and role→account mappings (org admin)
+  /api/v1/organizations/{organizationId}/ledgers/{ledgerId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Ledger detail and balancePaise
+  /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/entries:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Posted history (fromDate, toDate, entryEvent, pagination)
+  /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/entries/{entryId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Posted entry detail (paise lines)
+  /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/events:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Post server-generated event (amountPaise integer)
+  /api/v1/organizations/{organizationId}/ledgers/transfers:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Paired transfer (amountPaise integer)
+  /api/v1/organizations/{organizationId}/ledgers/transfers/{transferId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Transfer detail
+  /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/entries/{entryId}/reverse:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reverse posted entry (reason required; path ledgerId must match entry ledger)
+  /api/v1/organizations/{organizationId}/accounts:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List chart of accounts
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create account (org admin)
+  /api/v1/organizations/{organizationId}/accounts/{accountId}/ledger:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Posted activity for one account (decimal majors; page, from, to)
+      deprecated: true
+  /api/v1/organizations/{organizationId}/journal-entries:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List journal entries
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create draft (Idempotency-Key optional)
+      deprecated: true
+  /api/v1/organizations/{organizationId}/journal-entries/{entryId}/post:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Post balanced draft
+      deprecated: true
+  /api/v1/organizations/{organizationId}/journal-entries/{entryId}/reverse:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reverse posted entry (org scope; Idempotency-Key optional)
+      deprecated: true
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    JournalLine:
+      type: object
+      required: [accountId]
+      properties:
+        accountId: { type: string, format: uuid }
+        debit: { type: string, example: "100.00", description: "Legacy decimal majors; prefer ledger paise API }
+        credit: { type: string, example: "0.00" }
+    LedgerEvent:
+      type: object
+      required: [eventType, amountPaise, entryDate, description]
+      properties:
+        eventType: { type: string }
+        amountPaise: { type: integer, format: int64 }
+        entryDate: { type: string, format: date }
+        description: { type: string }
+        reference: { type: string }

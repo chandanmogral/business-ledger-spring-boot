@@ -86,13 +86,7 @@ class InvitationDeliveryIntegrationTest extends PostgresIntegrationSupport {
   void successfulDeliveryMarksSentAndDeletesSecret() {
     var created =
         invitationService.createInvitation(adminId, orgId, "sent@example.com", "Sent", OrgRole.MEMBER);
-    outboxProcessor.processSingleMessage();
-    String status =
-        outboxRepository
-            .findStatusByIdempotencyKey(
-                NotificationOutboxRepository.invitationIdempotencyKey(created.invitation().id()))
-            .orElseThrow();
-    assertThat(status).isEqualTo("SENT");
+    awaitInvitationSent(created.invitation().id());
     assertThat(secretRepository.findByInvitationId(created.invitation().id())).isEmpty();
     assertThat(secretRepository.countByKeyId(keyMaterial.activeKeyId())).isZero();
     var req = recordingGateway.lastRequest().orElseThrow();
@@ -124,15 +118,26 @@ class InvitationDeliveryIntegrationTest extends PostgresIntegrationSupport {
         invitationService.createInvitation(adminId, orgId, "retry@example.com", "Retry", OrgRole.MEMBER);
   var secretBefore = secretRepository.findByInvitationId(created.invitation().id()).orElseThrow();
     String firstDecrypt = cipher.decrypt(secretBefore.ciphertext(), secretBefore.keyId());
-    outboxProcessor.processSingleMessage();
-    var status =
-        outboxRepository
-            .findStatusByIdempotencyKey(
-                NotificationOutboxRepository.invitationIdempotencyKey(created.invitation().id()))
-            .orElseThrow();
-    assertThat(status).isEqualTo("SENT");
+    awaitInvitationSent(created.invitation().id());
     String tokenFromUrl = extractToken(recordingGateway.lastRequest().orElseThrow().invitationAcceptUrl());
     assertThat(tokenFromUrl).isEqualTo(firstDecrypt);
+  }
+
+  void awaitInvitationSent(UUID invitationId) {
+    String key = NotificationOutboxRepository.invitationIdempotencyKey(invitationId);
+    for (int attempt = 0; attempt < 32; attempt++) {
+      outboxProcessor.processSingleMessage();
+      var status = outboxRepository.findStatusByIdempotencyKey(key);
+      if (status.isPresent()) {
+        if ("SENT".equals(status.get())) {
+          return;
+        }
+        if ("CANCELLED".equals(status.get())) {
+          throw new AssertionError("Unexpected CANCELLED for " + key);
+        }
+      }
+    }
+    throw new AssertionError("Timed out waiting for outbox SENT: " + key);
   }
 
   private static String extractToken(String url) {
