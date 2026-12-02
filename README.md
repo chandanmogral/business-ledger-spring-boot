@@ -91,6 +91,13 @@ See [docs/architecture.md](docs/architecture.md) for module boundaries and API v
 GitHub Actions (`.github/workflows/ci.yml`) runs JDK 17 Temurin and `./mvnw -B -ntp -Dmaven.test.skip=true clean package`
 on push/PR to `main` or `master`. Initialize git and push to GitHub to enable it.
 
+## Phase 3 (organization invitations)
+
+Org admins invite members; recipients onboard with a passkey using `X-Invitation-Token`. Email delivery uses a durable
+outbox plus AES-GCM encrypted delivery secrets (key ring in `.env.example`: active id + legacy/retired keys). Outbox rows
+become `SENT` only when `EmailDeliveryGateway` reports confirmed delivery; without a configured provider they stay
+retryable `FAILED`. See [ADR-0002](docs/decisions/ADR-0002-organization-invitations.md), `docs/operations.md`, and OpenAPI.
+
 ## Phase 2 (identity & authorization)
 
 Passkey auth, JWT sessions, tenant schema, and `AuthorizationService` are in place. See

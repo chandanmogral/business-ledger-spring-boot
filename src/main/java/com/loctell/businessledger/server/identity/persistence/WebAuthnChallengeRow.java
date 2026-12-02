@@ -10,6 +10,7 @@ public record WebAuthnChallengeRow(
         byte[] challenge,
         CeremonyType ceremonyType,
         UUID userId,
+        UUID invitationId,
         String rpId,
         String origin,
         Instant issuedAt,

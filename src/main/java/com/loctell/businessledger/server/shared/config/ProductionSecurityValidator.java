@@ -5,6 +5,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliveryKeyRing;
+import org.springframework.util.StringUtils;
 
 import java.util.Arrays;
 
@@ -18,14 +20,17 @@ public class ProductionSecurityValidator {
 
     private final SecurityProperties securityProperties;
     private final LocalOnlyBootstrapProperties bootstrapProperties;
+    private final InvitationProperties invitationProperties;
     private final Environment environment;
 
     public ProductionSecurityValidator(
             SecurityProperties securityProperties,
             LocalOnlyBootstrapProperties bootstrapProperties,
+            InvitationProperties invitationProperties,
             Environment environment) {
         this.securityProperties = securityProperties;
         this.bootstrapProperties = bootstrapProperties;
+        this.invitationProperties = invitationProperties;
         this.environment = environment;
     }
 
@@ -63,6 +68,10 @@ public class ProductionSecurityValidator {
         if (profiles.isEmpty()) {
             throw new IllegalStateException(
                     "Active Spring profile required with secure WEBAUTHN/JWT configuration");
+        }
+        InvitationDeliveryKeyRing.strictFromProperties(invitationProperties);
+        if (!StringUtils.hasText(invitationProperties.delivery().acceptBaseUrl())) {
+            throw new IllegalStateException("INVITATION_ACCEPT_BASE_URL must be set for invitation links");
         }
     }
 }

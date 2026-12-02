@@ -42,10 +42,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({
         WebAuthnPasskeyService.WebAuthnException.class,
-        SessionTokenService.SessionException.class
+        SessionTokenService.SessionException.class,
+        com.loctell.businessledger.server.organizations.invitations.InvitationException.class
     })
     public ResponseEntity<ApiErrorResponse> handleAuthFailures(Exception ex, HttpServletRequest request) {
-        return buildResponse(HttpStatus.UNAUTHORIZED, "Unauthorized", "Authentication failed", request);
+        String message =
+                ex instanceof com.loctell.businessledger.server.organizations.invitations.InvitationException
+                        ? "Invitation failed"
+                        : "Authentication failed";
+        return buildResponse(HttpStatus.UNAUTHORIZED, "Unauthorized", message, request);
     }
 
     @ExceptionHandler({AuthorizationService.AuthorizationException.class, CurrentUserProvider.UnauthorizedException.class})

@@ -11,6 +11,15 @@ logging:
     org.flywaydb: INFO
 
 business-ledger:
+  invitations:
+    default-ttl-hours: 168
+    delivery:
+      accept-base-url: ${INVITATION_ACCEPT_BASE_URL:http://127.0.0.1:8080/invite}
+      encryption-key-base64: ${INVITATION_DELIVERY_ENCRYPTION_KEY:}
+      encryption-key-id: ${INVITATION_DELIVERY_ENCRYPTION_KEY_ID:local-delivery}
+      active-encryption-key-id: ${INVITATION_DELIVERY_ACTIVE_KEY_ID:}
+      encryption-keys: {}
+      processing-lease-seconds: 120
   local-only:
     bootstrap:
       enabled: ${LOCAL_ONLY_BOOTSTRAP_ENABLED:false}

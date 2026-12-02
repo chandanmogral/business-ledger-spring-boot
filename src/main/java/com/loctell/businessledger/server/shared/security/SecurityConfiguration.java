@@ -52,6 +52,8 @@ public class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/passkey/local-bootstrap/**")
                         .permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/invitation/onboard/**")
+                        .permitAll()
                         .anyRequest()
                         .authenticated())
                 .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, exception) ->
@@ -70,7 +72,12 @@ public class SecurityConfiguration {
         cors.setAllowedOrigins(securityProperties.cors().allowedOrigins());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of(
-                "Authorization", "Content-Type", "Origin", LocalBootstrapPasskeyController.BOOTSTRAP_TOKEN_HEADER));
+                "Authorization",
+                "Content-Type",
+                "Origin",
+                LocalBootstrapPasskeyController.BOOTSTRAP_TOKEN_HEADER,
+                com.loctell.businessledger.server.organizations.invitations.OrganizationInvitationService
+                        .INVITATION_TOKEN_HEADER));
         cors.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);

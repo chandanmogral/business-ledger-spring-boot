@@ -59,6 +59,19 @@ management:
     tags:
       application: ${spring.application.name}
 
+business-ledger:
+  invitations:
+    default-ttl-hours: ${INVITATION_DEFAULT_TTL_HOURS:168}
+    delivery:
+      accept-base-url: ${INVITATION_ACCEPT_BASE_URL:}
+      encryption-key-base64: ${INVITATION_DELIVERY_ENCRYPTION_KEY:}
+      encryption-key-id: ${INVITATION_DELIVERY_ENCRYPTION_KEY_ID:delivery-v1}
+      active-encryption-key-id: ${INVITATION_DELIVERY_ACTIVE_KEY_ID:}
+      encryption-keys:
+        delivery-v1: ${INVITATION_DELIVERY_ENCRYPTION_KEY_V1:}
+      processing-lease-seconds: ${INVITATION_OUTBOX_LEASE_SECONDS:300}
+      auto-dispatch-after-commit: true
+
 logging:
   pattern:
     console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} - %msg%n"

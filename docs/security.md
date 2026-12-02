@@ -43,6 +43,15 @@ Authentication options are **usernameless**: no `allowCredentials`, no account l
 
 Ceremonies bind to the request **`Origin`** header when it matches the configured exact allowlist (no “first origin” selection). Unlisted origins are rejected before a challenge is issued.
 
+## Organization invitations (Phase 3)
+
+- Org **admins** create invitations via `/api/v1/organizations/{organizationId}/invitations`.
+- Only a **SHA-256 hash** of the invitation token is stored; the raw token is returned once to the inviter.
+- Onboarding uses ceremony `INVITATION_REGISTRATION`, bound to `invitation_id`, Origin, and RP ID.
+- Acceptance is atomic: user (create if needed), passkey, membership, invitation `ACCEPTED`, then session issuance.
+- Delivery token: SHA-256 hash in `organization_invitation`; AES-GCM ciphertext in `invitation_delivery_ciphertext` for async email only (deleted after send/accept/revoke). Multi-key ring: encrypt with active id; decrypt by row `key_id` only (no fallback).
+- Outbox marks `SENT` only when `EmailDeliveryGateway` returns `DELIVERED`.
+
 ## Local bootstrap enrollment (local profile only)
 
 1. Enable `LOCAL_ONLY_BOOTSTRAP_*` to create a disposable user/org (no passkey).

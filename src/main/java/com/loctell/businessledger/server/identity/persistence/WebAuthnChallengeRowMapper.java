@@ -17,6 +17,7 @@ enum WebAuthnChallengeRowMapper implements RowMapper<WebAuthnChallengeRow> {
                 rs.getBytes("challenge"),
                 CeremonyType.valueOf(rs.getString("ceremony_type")),
                 rs.getObject("user_id", UUID.class),
+                rs.getObject("invitation_id", UUID.class),
                 rs.getString("rp_id"),
                 rs.getString("origin"),
                 rs.getTimestamp("issued_at").toInstant(),

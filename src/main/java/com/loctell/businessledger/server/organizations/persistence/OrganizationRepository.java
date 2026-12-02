@@ -4,6 +4,7 @@ import com.loctell.businessledger.server.organizations.domain.OrganizationStatus
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -13,6 +14,21 @@ public class OrganizationRepository {
 
     public OrganizationRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public Optional<OrganizationSummary> findById(UUID id) {
+        return jdbc.sql(
+                        """
+                        SELECT id, name, status FROM app.organization WHERE id = :id
+                        """)
+                .param("id", id)
+                .query(
+                        (rs, rowNum) ->
+                                new OrganizationSummary(
+                                        rs.getObject("id", UUID.class),
+                                        rs.getString("name"),
+                                        OrganizationStatus.valueOf(rs.getString("status"))))
+                .optional();
     }
 
     public UUID insert(String name, String slug, OrganizationStatus status) {
@@ -28,4 +44,6 @@ public class OrganizationRepository {
                 .query(UUID.class)
                 .single();
     }
+
+    public record OrganizationSummary(UUID id, String name, OrganizationStatus status) {}
 }

@@ -3,7 +3,9 @@ package com.loctell.businessledger.server.shared.config;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -19,6 +21,28 @@ class ProductionSecurityValidatorTest {
         new SecurityProperties.Cors(false, List.of()));
   }
 
+  private static String productionAesBase64() {
+    byte[] key = new byte[32];
+    for (int i = 0; i < 32; i++) {
+      key[i] = (byte) (i + 3);
+    }
+    return Base64.getEncoder().encodeToString(key);
+  }
+
+  private static InvitationProperties productionInvitationProps() {
+    String material = productionAesBase64();
+    return new InvitationProperties(
+        168,
+        new InvitationProperties.Delivery(
+            "https://login.example.com/invite",
+            material,
+            "delivery-v1",
+            "delivery-v1",
+            Map.of("delivery-v1", material),
+            300,
+            true));
+  }
+
   @Test
   void allowsExactHttpsProductionOrigins() {
     var bootstrap =
@@ -27,7 +51,10 @@ class ProductionSecurityValidatorTest {
     env.setActiveProfiles("production");
     var validator =
         new ProductionSecurityValidator(
-            productionProps(List.of("https://login.example.com")), bootstrap, env);
+            productionProps(List.of("https://login.example.com")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
     assertThatCode(validator::validate).doesNotThrowAnyException();
   }
 
@@ -39,7 +66,10 @@ class ProductionSecurityValidatorTest {
     env.setActiveProfiles("production");
     var validator =
         new ProductionSecurityValidator(
-            productionProps(List.of("http://localhost:8080")), bootstrap, env);
+            productionProps(List.of("http://localhost:8080")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
     assertThatThrownBy(validator::validate)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("WEBAUTHN_ALLOWED_ORIGINS");
@@ -61,6 +91,7 @@ class ProductionSecurityValidatorTest {
                 productionProps(List.of("https://login.example.com")).rateLimit(),
                 productionProps(List.of("https://login.example.com")).cors()),
             bootstrap,
+            productionInvitationProps(),
             env);
     assertThatThrownBy(validator::validate)
         .isInstanceOf(IllegalStateException.class)
@@ -75,7 +106,10 @@ class ProductionSecurityValidatorTest {
     env.setActiveProfiles("staging");
     var validator =
         new ProductionSecurityValidator(
-            productionProps(List.of("https://*.example.com")), bootstrap, env);
+            productionProps(List.of("https://*.example.com")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
     assertThatThrownBy(validator::validate)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("WEBAUTHN_ALLOWED_ORIGINS");
@@ -97,6 +131,7 @@ class ProductionSecurityValidatorTest {
                 productionProps(List.of("https://login.example.com")).rateLimit(),
                 productionProps(List.of("https://login.example.com")).cors()),
             bootstrap,
+            productionInvitationProps(),
             env);
     assertThatThrownBy(validator::validate)
         .isInstanceOf(IllegalStateException.class)
@@ -111,7 +146,10 @@ class ProductionSecurityValidatorTest {
     env.setActiveProfiles("production");
     var validator =
         new ProductionSecurityValidator(
-            productionProps(List.of("https://login.example.com")), bootstrap, env);
+            productionProps(List.of("https://login.example.com")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
     assertThatThrownBy(validator::validate)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("LOCAL_ONLY bootstrap");
@@ -126,9 +164,61 @@ class ProductionSecurityValidatorTest {
     env.setProperty("LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN", "super-secret-token-value-here-32chars");
     var validator =
         new ProductionSecurityValidator(
-            productionProps(List.of("https://login.example.com")), bootstrap, env);
+            productionProps(List.of("https://login.example.com")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
     assertThatThrownBy(validator::validate)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN");
+  }
+
+  @Test
+  void rejectsMissingInvitationDeliveryKey() {
+    var bootstrap = new LocalOnlyBootstrapProperties(false, "", "", "", "");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("production");
+    var invitations =
+        new InvitationProperties(
+            168,
+            new InvitationProperties.Delivery(
+                "https://login.example.com/invite",
+                "",
+                "delivery-v1",
+                "delivery-v1",
+                Map.of(),
+                300,
+                true));
+    var validator =
+        new ProductionSecurityValidator(
+            productionProps(List.of("https://login.example.com")), bootstrap, invitations, env);
+    assertThatThrownBy(validator::validate)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("key ring");
+  }
+
+  @Test
+  void rejectsInsecureProductionDeliveryKey() {
+    var bootstrap = new LocalOnlyBootstrapProperties(false, "", "", "", "");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("production");
+    var invitations =
+        new InvitationProperties(
+            168,
+            new InvitationProperties.Delivery(
+                "https://login.example.com/invite",
+                Base64.getEncoder().encodeToString(new byte[32]),
+                "production-delivery-v1",
+                "production-delivery-v1",
+                Map.of(
+                    "production-delivery-v1", Base64.getEncoder().encodeToString(new byte[32])),
+                300,
+                true));
+    var validator =
+        new ProductionSecurityValidator(
+            productionProps(List.of("https://login.example.com")), bootstrap, invitations, env);
+    assertThatThrownBy(validator::validate)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("test-only");
   }
 }

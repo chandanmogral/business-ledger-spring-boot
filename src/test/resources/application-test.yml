@@ -7,6 +7,16 @@ spring:
       connection-timeout: 10000
 
 business-ledger:
+  invitations:
+    default-ttl-hours: 168
+    delivery:
+      accept-base-url: http://127.0.0.1:8080/invite
+      encryption-key-base64: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      encryption-key-id: test-delivery-key
+      active-encryption-key-id: test-delivery-key
+      encryption-keys: {}
+      processing-lease-seconds: 120
+      auto-dispatch-after-commit: false
   local-only:
     bootstrap:
       enabled: false

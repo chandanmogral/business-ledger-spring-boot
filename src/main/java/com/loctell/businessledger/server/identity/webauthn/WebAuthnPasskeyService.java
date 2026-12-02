@@ -120,6 +120,100 @@ public class WebAuthnPasskeyService {
         return beginRegistrationInternal(userId, browserOriginHeader, label);
     }
 
+    public Map<String, Object> beginInvitationRegistration(
+            com.loctell.businessledger.server.organizations.invitations.domain.OrganizationInvitation invitation,
+            String browserOriginHeader,
+            String label) {
+        if (!invitation.isUsable()) {
+            throw new WebAuthnException("Registration failed");
+        }
+        String origin = originResolver.resolveBrowserOrigin(browserOriginHeader);
+        byte[] challengeBytes = newChallengeBytes();
+        WebAuthnChallengeRow row = challengeRepository.insert(
+                challengeBytes,
+                CeremonyType.INVITATION_REGISTRATION,
+                null,
+                invitation.id(),
+                securityProperties.webauthn().rpId(),
+                origin,
+                Instant.now().plus(securityProperties.challengeTtl()));
+        Map<String, Object> rp =
+                Map.of("name", securityProperties.webauthn().rpName(), "id", securityProperties.webauthn().rpId());
+        Map<String, Object> userDesc = Map.of(
+                "name",
+                invitation.inviteeEmail(),
+                "id",
+                Base64UrlUtil.encodeToString(uuidToBytes(invitation.id())),
+                "displayName",
+                invitation.inviteeDisplayName());
+        Map<String, Object> publicKey = new LinkedHashMap<>();
+        publicKey.put("rp", rp);
+        publicKey.put("user", userDesc);
+        publicKey.put("challenge", Base64UrlUtil.encodeToString(challengeBytes));
+        publicKey.put("pubKeyCredParams", List.of(Map.of("type", "public-key", "alg", -7), Map.of("type", "public-key", "alg", -257)));
+        publicKey.put("timeout", securityProperties.challengeTtl().toMillis());
+        publicKey.put("excludeCredentials", List.of());
+        publicKey.put(
+                "authenticatorSelection",
+                Map.of("residentKey", "required", "userVerification", "required", "requireResidentKey", true));
+        publicKey.put("attestation", "none");
+        if (label != null && !label.isBlank()) {
+            publicKey.put("labelHint", label.trim());
+        }
+        return Map.of("challengeId", row.id(), "publicKey", publicKey);
+    }
+
+    public ValidatedInvitationRegistration validateInvitationRegistrationAttestation(
+            WebAuthnChallengeRow challenge, RegistrationVerifyRequest req) {
+        if (challenge.ceremonyType() != CeremonyType.INVITATION_REGISTRATION
+                || challenge.invitationId() == null) {
+            throw new WebAuthnException("Registration failed");
+        }
+        return new ValidatedInvitationRegistration(
+                challenge.invitationId(), parseAndValidateRegistration(challenge, req));
+    }
+
+    private RegistrationArtifacts parseAndValidateRegistration(
+            WebAuthnChallengeRow challenge, RegistrationVerifyRequest req) {
+        try {
+            ServerProperty serverProperty = new ServerProperty(
+                    new Origin(challenge.origin()),
+                    challenge.rpId(),
+                    new DefaultChallenge(challenge.challenge()),
+                    null);
+            byte[] attestationObjectBytes = Base64UrlUtil.decode(req.response().attestationObject());
+            byte[] clientDataJSON = Base64UrlUtil.decode(req.response().clientDataJSON());
+            RegistrationRequest registrationRequest = new RegistrationRequest(attestationObjectBytes, clientDataJSON);
+            RegistrationParameters registrationParameters = new RegistrationParameters(serverProperty, null, false);
+            RegistrationData registrationData = webAuthnManager.validate(registrationRequest, registrationParameters);
+            AttestationObject attestationObject = registrationData.getAttestationObject();
+            AttestedCredentialData attested = attestationObject.getAuthenticatorData().getAttestedCredentialData();
+            if (attested == null) {
+                throw new WebAuthnException("Registration failed");
+            }
+            COSEKey cose = attested.getCOSEKey();
+            String label = req.label() != null && !req.label().isBlank() ? req.label().trim() : "Passkey";
+            String transports = req.response().transports() == null
+                    ? null
+                    : String.join(",", req.response().transports());
+            return new RegistrationArtifacts(
+                    attested.getCredentialId(),
+                    objectConverter.getCborConverter().writeValueAsBytes(cose),
+                    attestationObject.getAuthenticatorData().getSignCount(),
+                    label,
+                    transports);
+        } catch (WebAuthnException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new WebAuthnException("Registration failed");
+        }
+    }
+
+    public record ValidatedInvitationRegistration(UUID invitationId, RegistrationArtifacts artifacts) {}
+
+    public record RegistrationArtifacts(
+            byte[] credentialId, byte[] publicKeyCose, long signatureCount, String label, String transports) {}
+
     @Transactional
     public void finishRegistration(UUID userId, UUID challengeId, RegistrationVerifyRequest req) {
         challengeConsumptionService.consumeCommitted(challengeId, CeremonyType.REGISTRATION);
@@ -240,39 +334,14 @@ public class WebAuthnPasskeyService {
     }
 
     private void storeRegistrationCredential(UUID userId, WebAuthnChallengeRow challenge, RegistrationVerifyRequest req) {
-        try {
-            ServerProperty serverProperty = new ServerProperty(
-                    new Origin(challenge.origin()),
-                    challenge.rpId(),
-                    new DefaultChallenge(challenge.challenge()),
-                    null);
-            byte[] attestationObjectBytes = Base64UrlUtil.decode(req.response().attestationObject());
-            byte[] clientDataJSON = Base64UrlUtil.decode(req.response().clientDataJSON());
-            RegistrationRequest registrationRequest = new RegistrationRequest(attestationObjectBytes, clientDataJSON);
-            RegistrationParameters registrationParameters = new RegistrationParameters(serverProperty, null, false);
-            RegistrationData registrationData = webAuthnManager.validate(registrationRequest, registrationParameters);
-            AttestationObject attestationObject = registrationData.getAttestationObject();
-            AttestedCredentialData attested = attestationObject.getAuthenticatorData().getAttestedCredentialData();
-            if (attested == null) {
-                throw new WebAuthnException("Registration failed");
-            }
-            COSEKey cose = attested.getCOSEKey();
-            String label = req.label() != null && !req.label().isBlank() ? req.label().trim() : "Passkey";
-            String transports = req.response().transports() == null
-                    ? null
-                    : String.join(",", req.response().transports());
-            passkeyCredentialRepository.insert(
-                    userId,
-                    attested.getCredentialId(),
-                    objectConverter.getCborConverter().writeValueAsBytes(cose),
-                    attestationObject.getAuthenticatorData().getSignCount(),
-                    label,
-                    transports);
-        } catch (WebAuthnException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new WebAuthnException("Registration failed");
-        }
+        RegistrationArtifacts artifacts = parseAndValidateRegistration(challenge, req);
+        passkeyCredentialRepository.insert(
+                userId,
+                artifacts.credentialId(),
+                artifacts.publicKeyCose(),
+                artifacts.signatureCount(),
+                artifacts.label(),
+                artifacts.transports());
     }
 
     private byte[] newChallengeBytes() {
