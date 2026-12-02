@@ -9,3 +9,33 @@ logging:
   level:
     org.springframework.web: INFO
     org.flywaydb: INFO
+
+business-ledger:
+  local-only:
+    bootstrap:
+      enabled: ${LOCAL_ONLY_BOOTSTRAP_ENABLED:false}
+      user-email: ${LOCAL_ONLY_BOOTSTRAP_USER_EMAIL:}
+      user-display-name: ${LOCAL_ONLY_BOOTSTRAP_USER_DISPLAY_NAME:Local Developer}
+      organization-name: ${LOCAL_ONLY_BOOTSTRAP_ORG_NAME:Local Org}
+      organization-slug: ${LOCAL_ONLY_BOOTSTRAP_ORG_SLUG:local-org}
+  security:
+    webauthn:
+      rp-id: ${WEBAUTHN_RP_ID:localhost}
+      rp-name: ${WEBAUTHN_RP_NAME:Business Ledger (local)}
+      allowed-origins: ${WEBAUTHN_ALLOWED_ORIGINS:http://127.0.0.1:8080,http://localhost:8080}
+      challenge-ttl-seconds: ${WEBAUTHN_CHALLENGE_TTL_SECONDS:300}
+      user-verification-required-for-admin: true
+    jwt:
+      issuer: ${JWT_ISSUER:business-ledger-local}
+      audience: ${JWT_AUDIENCE:business-ledger-api}
+      signing-key-location: ${JWT_SIGNING_KEY_LOCATION:file:.local/jwt-dev-combined.pem}
+      signing-key-id: ${JWT_SIGNING_KEY_ID:local-dev}
+      access-token-ttl-seconds: ${JWT_ACCESS_TOKEN_TTL_SECONDS:900}
+    session:
+      refresh-token-ttl-seconds: ${JWT_REFRESH_TOKEN_TTL_SECONDS:604800}
+    rate-limit:
+      auth-max-requests-per-minute: 60
+      auth-max-requests-per-minute-per-ip: 30
+    cors:
+      enabled: ${CORS_ENABLED:false}
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:}

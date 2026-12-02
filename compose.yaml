@@ -31,6 +31,17 @@ services:
       DATABASE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-business_ledger}
       DATABASE_USERNAME: ${POSTGRES_USER:-business_ledger}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Business Ledger (local)}
+      WEBAUTHN_ALLOWED_ORIGINS: ${WEBAUTHN_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+      JWT_ISSUER: ${JWT_ISSUER:-business-ledger-local}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-business-ledger-api}
+      JWT_SIGNING_KEY_LOCATION: ${JWT_SIGNING_KEY_LOCATION:-file:.local/jwt-dev-combined.pem}
+      JWT_SIGNING_KEY_ID: ${JWT_SIGNING_KEY_ID:-local-dev}
+      LOCAL_ONLY_BOOTSTRAP_ENABLED: ${LOCAL_ONLY_BOOTSTRAP_ENABLED:-false}
+      LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN: ${LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN:-}
+    volumes:
+      - ./.local:/app/.local:ro
     depends_on:
       db:
         condition: service_healthy

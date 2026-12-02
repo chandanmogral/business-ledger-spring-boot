@@ -1,0 +1,90 @@
+# Security model (Phase 2)
+
+See [ADR-0001](decisions/ADR-0001-identity-and-passkeys.md) for identity technology choices.
+
+## Default deny
+
+| Public | Protected |
+|--------|-----------|
+| `GET /api/v1/health` | All other `/api/v1/**` routes |
+| `GET /actuator/health/**` (health only) | Passkey registration & credential management (Bearer access token) |
+| `POST /api/v1/auth/passkey/authenticate/**` | `GET /api/v1/me`, refresh, logout |
+| `POST /api/v1/auth/token/refresh` | Future org/ledger APIs |
+
+Actuator exposes **health only** — not `metrics`, `env`, or `info`.
+
+## Roles and grants
+
+- **Platform admin** — separate `platform_admin_grant` row; does **not** imply ledger data access.
+- **Organization admin** — `ORG_ADMIN` membership; full access to all ledgers in that organization.
+- **Member** — requires per-ledger `VIEWER` or `MANAGER` grant rows.
+- No default organization; multi-org users see only **active** memberships in `/api/v1/me`.
+
+Tenant consistency is enforced in PostgreSQL via composite foreign keys on `(organization_id, user_id)` and `(organization_id, ledger_id)`.
+
+## Test profile
+
+Integration tests run with the Spring `test` profile and `application-test.yml` (Testcontainers PostgreSQL,
+classpath test JWT key, non-production WebAuthn RP ID). Test infrastructure is described in [testing.md](testing.md).
+`ProductionSecurityValidator` is **not** loaded for `test` or `local`; production-like profiles still fail startup on
+localhost RP IDs, wildcard origins, `.local` JWT paths, and local bootstrap settings.
+
+## Transaction boundaries (Phase 2 fix)
+
+- Refresh **reuse** revokes the token family in a separate committed transaction (`REQUIRES_NEW`) before the API returns a generic authentication failure.
+- Refresh **rotation** locks the session row (`SELECT … FOR UPDATE`) inside one transaction, commits (releasing the lock), then runs family/user revocations in `REQUIRES_NEW` when reuse or inactive-user paths apply. Compare-and-set marks the old token rotated in the success path.
+- WebAuthn **challenge consumption** commits in `REQUIRES_NEW` before cryptographic verification, so failed assertions cannot replay the challenge.
+
+## Sign-in options (anti-enumeration)
+
+Authentication options are **usernameless**: no `allowCredentials`, no account lookup for option shaping. The user is resolved only after a verified assertion against a stored credential. New passkeys require **discoverable** credentials (`residentKey: required`).
+
+## Origins
+
+Ceremonies bind to the request **`Origin`** header when it matches the configured exact allowlist (no “first origin” selection). Unlisted origins are rejected before a challenge is issued.
+
+## Local bootstrap enrollment (local profile only)
+
+1. Enable `LOCAL_ONLY_BOOTSTRAP_*` to create a disposable user/org (no passkey).
+2. Set `LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN` to a high-entropy secret (hash stored only).
+3. Call `POST /api/v1/auth/passkey/local-bootstrap/register/options` and `.../verify` with header `X-Local-Only-Bootstrap-Token` and `Origin` for the **bootstrap user’s first passkey only**.
+4. After consumption, further registration requires an authenticated session.
+
+JWT signing for local dev uses **`file:.local/jwt-dev-combined.pem`** (gitignored), not a key inside the application JAR.
+
+## Rate limits
+
+Auth rate limits are **in-memory per process** only; they do not protect horizontally scaled deployments until a shared limiter is introduced.
+
+## Tokens
+
+- **Access** — short-lived signed JWT (`sub`, `iss`, `aud`, `iat`, `exp`, `jti` only).
+- **Refresh** — opaque token, stored as SHA-256 hash only; rotates on use; reuse revokes the family.
+- Suspended users cannot refresh; suspending a user revokes sessions when enforced at auth time.
+
+## WebAuthn configuration
+
+| Variable | Purpose |
+|----------|---------|
+| `WEBAUTHN_RP_ID` | Relying party ID |
+| `WEBAUTHN_ALLOWED_ORIGINS` | Exact origins (comma-separated, no `*`) |
+| `JWT_SIGNING_KEY_LOCATION` | RSA PEM (private + public blocks) |
+| `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_SIGNING_KEY_ID` | Access token validation |
+
+Production profiles **fail startup** if passkey/JWT settings are missing, wildcarded, or use local-only keys.
+
+## Local bootstrap
+
+`LOCAL_ONLY_BOOTSTRAP_ENABLED=true` (local profile only) can create a disposable user + organization **without** a passkey. No production seeding.
+
+## Recovery
+
+Backup passkeys, Phase 3 org provisioning, or audited platform support — no password/email fallback in Phase 2.
+
+## Mobile domain association (future)
+
+Production passkeys require Android Digital Asset Links and iOS Associated Domains for the real login domain (external prerequisite).
+
+## Deferred
+
+Organization provisioning API (Phase 3), ledger CRUD, accounting, reports, hosted deployment hardening.

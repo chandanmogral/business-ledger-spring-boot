@@ -1,5 +1,9 @@
 package com.loctell.businessledger.server.shared.errors;
 
+import com.loctell.businessledger.server.identity.session.SessionTokenService;
+import com.loctell.businessledger.server.identity.webauthn.WebAuthnPasskeyService;
+import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
+import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +38,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleNotFound(
             NoResourceFoundException ex, HttpServletRequest request) {
         return buildResponse(HttpStatus.NOT_FOUND, "Not Found", "Resource not found", request);
+    }
+
+    @ExceptionHandler({
+        WebAuthnPasskeyService.WebAuthnException.class,
+        SessionTokenService.SessionException.class
+    })
+    public ResponseEntity<ApiErrorResponse> handleAuthFailures(Exception ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.UNAUTHORIZED, "Unauthorized", "Authentication failed", request);
+    }
+
+    @ExceptionHandler({AuthorizationService.AuthorizationException.class, CurrentUserProvider.UnauthorizedException.class})
+    public ResponseEntity<ApiErrorResponse> handleForbidden(Exception ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.FORBIDDEN, "Forbidden", "Forbidden", request);
     }
 
     @ExceptionHandler(Exception.class)

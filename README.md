@@ -91,11 +91,21 @@ See [docs/architecture.md](docs/architecture.md) for module boundaries and API v
 GitHub Actions (`.github/workflows/ci.yml`) runs JDK 17 Temurin and `./mvnw -B -ntp -Dmaven.test.skip=true clean package`
 on push/PR to `main` or `master`. Initialize git and push to GitHub to enable it.
 
+## Phase 2 (identity & authorization)
+
+Passkey auth, JWT sessions, tenant schema, and `AuthorizationService` are in place. See
+[docs/security.md](docs/security.md), [docs/openapi-phase2.yaml](docs/openapi-phase2.yaml), and
+[docs/decisions/ADR-0001-identity-and-passkeys.md](docs/decisions/ADR-0001-identity-and-passkeys.md).
+
+**Tests:** `./mvnw test` runs unit tests and PostgreSQL integration tests (Testcontainers). **Docker Desktop must be running** on the developer machine. See [docs/testing.md](docs/testing.md) for the singleton test database and optional Testcontainers reuse opt-in.
+
+Local JWT material: copy or generate `jwt-dev-combined.pem` into gitignored **`.local/`** (see `.env.example`).
+
+Run with `SPRING_PROFILES_ACTIVE=local` and configured `WEBAUTHN_*` / `JWT_*` variables (see `.env.example`).
+
 ## Deferred to later phases
 
-- Passkeys / sign-in / JWT
-- Organizations, businesses, multi-tenancy
-- Authorization and role checks
-- Ledger, journal, and accounting APIs
-- Reporting and web/mobile UI
+- Organization user provisioning API (Phase 3)
+- Businesses, full ledger CRUD, journal, accounting, reports
+- Production login domain / mobile associated domains
 - Cloud deployment topology and secrets management

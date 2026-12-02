@@ -1,0 +1,16 @@
+# Optional developer settings for Testcontainers (not used from the project classpath).
+#
+# Copy the lines you need into your user-level file:
+#   Windows:  %USERPROFILE%\.testcontainers.properties
+#   Linux:    ~/.testcontainers.properties
+#   macOS:    ~/.testcontainers.properties
+#
+# Cross-run container reuse is opt-in and environment-specific. The Business Ledger
+# server does not enable reuse from the repository; integration tests use one PostgreSQL
+# container per Maven JVM via TestPostgresContainer.
+#
+# To keep the same Testcontainers PostgreSQL running between local `mvn test` runs (optional):
+# testcontainers.reuse.enable=true
+#
+# Or set the environment variable for a single shell session:
+#   TESTCONTAINERS_REUSE_ENABLE=true

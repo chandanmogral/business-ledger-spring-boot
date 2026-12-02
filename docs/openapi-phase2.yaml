@@ -1,0 +1,128 @@
+openapi: 3.0.3
+info:
+  title: Business Ledger API — Phase 2 (identity)
+  version: 0.2.0
+paths:
+  /api/v1/health:
+    get:
+      summary: Application liveness
+      responses:
+        "200":
+          description: UP
+  /api/v1/auth/passkey/authenticate/options:
+    post:
+      summary: Start passkey sign-in
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                loginEmail:
+                  type: string
+      responses:
+        "200":
+          description: WebAuthn public key options + challengeId
+        "429":
+          description: Rate limited
+  /api/v1/auth/passkey/authenticate/verify:
+    post:
+      summary: Verify passkey assertion and issue session
+      responses:
+        "200":
+          description: accessToken + refreshToken
+        "401":
+          description: Generic authentication failure
+  /api/v1/auth/passkey/register/options:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Start passkey registration (authenticated)
+      responses:
+        "200":
+          description: Registration options
+        "401":
+          description: Unauthorized
+  /api/v1/auth/passkey/register/verify:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Complete passkey registration
+      responses:
+        "200":
+          description: Registered
+  /api/v1/auth/passkeys:
+    get:
+      security:
+        - bearerAuth: []
+      summary: List caller passkeys (metadata only)
+  /api/v1/auth/token/refresh:
+    post:
+      summary: Rotate refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          description: New token pair
+        "401":
+          description: Invalid, expired, or reused refresh token
+  /api/v1/auth/logout:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Revoke presented refresh session
+  /api/v1/auth/passkey/local-bootstrap/register/options:
+    post:
+      summary: Local profile only — start first passkey for bootstrap user
+      parameters:
+        - in: header
+          name: X-Local-Only-Bootstrap-Token
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: Origin
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Registration options
+        "401":
+          description: Generic failure
+  /api/v1/auth/passkey/local-bootstrap/register/verify:
+    post:
+      summary: Local profile only — complete first passkey and issue session
+      parameters:
+        - in: header
+          name: X-Local-Only-Bootstrap-Token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Token pair issued; enrollment token consumed
+  /api/v1/me:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Signed-in identity and active organization memberships
+      responses:
+        "200":
+          description: User profile (no tokens or suspended orgs)
+        "401":
+          description: Unauthorized
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

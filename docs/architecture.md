@@ -1,4 +1,4 @@
-# Business Ledger server — architecture (Phase 1)
+# Business Ledger server — architecture
 
 ## Shape
 
@@ -14,11 +14,11 @@ review, not by separate Maven modules yet.
 | `shared.config` | Spring cross-cutting wiring (data source, web, future security config) |
 | `shared.errors` | HTTP error envelope and global exception handling |
 | `shared.observability` | Public liveness API, metrics/logging policy hooks |
-| `identity` | Authentication and principals (later) |
-| `platform` | Cross-tenant platform services (later) |
-| `organizations` | Org membership and settings (later) |
+| `identity` | Passkeys, JWT/refresh sessions, `/api/v1/auth`, `/api/v1/me` |
+| `platform` | Platform admin grant (not org membership) |
+| `organizations` | Tenants, membership, authorization services |
 | `businesses` | Business entities (later) |
-| `ledgers` | Ledger definitions and balances (later) |
+| `ledgers` | Minimal ledger identity rows + access grants (Phase 2); definitions/balances later |
 | `journal` | Journal entries and posting (later) |
 | `reports` | Read models and reporting (later) |
 | `audit` | Immutable audit trail (later) |
@@ -45,7 +45,14 @@ remain under `/actuator` and are restricted in configuration.
 PostgreSQL is the system of record. Schema changes run **only** through Flyway versioned
 scripts in `src/main/resources/db/migration`. Hibernate/JPA schema auto-update is not used.
 
-## Phase 1 scope
+## Phase 2 additions
 
-Foundation only: build, container, local Compose, Flyway baseline, health surfaces, and
-module placeholders. Product features (passkeys, tenants, ledgers, reports) are later phases.
+- Flyway `V2__phase2_identity_tenant.sql` in schema `app`
+- Stateless security: default-deny JWT filter chain; WebAuthn4J ceremonies
+- Reusable `AuthorizationService` for org admin, member grants, platform admin separation
+
+See [security.md](security.md) and [openapi-phase2.yaml](openapi-phase2.yaml).
+
+## Still deferred
+
+Business CRUD, journal posting, reports, org provisioning APIs (Phase 3+).

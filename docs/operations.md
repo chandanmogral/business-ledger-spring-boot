@@ -36,3 +36,19 @@ internal network path or after authentication/access-control is in place.
 
 Docker Compose binds published ports to **`127.0.0.1`** (API and PostgreSQL). This limits exposure to the developer
 machine; it is not a substitute for production network policy.
+
+## Phase 2 local identity setup
+
+1. Copy `.env.example` → `.env`; set `SPRING_PROFILES_ACTIVE=local`.
+2. Place a dev JWT PEM at **`file:.local/jwt-dev-combined.pem`** (gitignored; not packaged in the JAR).
+3. Set `WEBAUTHN_ALLOWED_ORIGINS` to exact browser origins (e.g. `http://127.0.0.1:8080,http://localhost:8080`) and matching `WEBAUTHN_RP_ID`.
+4. Optional bootstrap user: enable `LOCAL_ONLY_BOOTSTRAP_*`, set a high-entropy `LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN`, then use `/api/v1/auth/passkey/local-bootstrap/register/*` once for that user’s first passkey.
+
+Auth rate limits are **per JVM process** until a shared store is added.
+
+## Local Compose prerequisites
+
+1. Copy `.env.example` → `.env` (optional if you rely on Compose defaults; recommended for clarity).
+2. Place `jwt-dev-combined.pem` at **`.local/jwt-dev-combined.pem`** (mounted read-only into the API container at `/app/.local`).
+
+Integration test notes: [testing.md](testing.md).

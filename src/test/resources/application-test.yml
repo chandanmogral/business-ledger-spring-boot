@@ -1,0 +1,37 @@
+spring:
+  flyway:
+    enabled: true
+  datasource:
+    hikari:
+      maximum-pool-size: 3
+      connection-timeout: 10000
+
+business-ledger:
+  local-only:
+    bootstrap:
+      enabled: false
+      user-email: ""
+      user-display-name: ""
+      organization-name: ""
+      organization-slug: ""
+  security:
+    webauthn:
+      rp-id: business-ledger-test
+      rp-name: Business Ledger test
+      allowed-origins: http://127.0.0.1:8080
+      challenge-ttl-seconds: 300
+      user-verification-required-for-admin: true
+    jwt:
+      issuer: business-ledger-test
+      audience: business-ledger-api
+      signing-key-location: classpath:jwt-test-key.pem
+      signing-key-id: test
+      access-token-ttl-seconds: 300
+    session:
+      refresh-token-ttl-seconds: 3600
+    rate-limit:
+      auth-max-requests-per-minute: 1000
+      auth-max-requests-per-minute-per-ip: 1000
+    cors:
+      enabled: false
+      allowed-origins: []
