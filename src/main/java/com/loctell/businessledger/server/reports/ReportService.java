@@ -7,10 +7,13 @@ import com.loctell.businessledger.server.ledgers.LedgerJournalService.LedgerDeta
 import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
 import com.loctell.businessledger.server.ledgers.domain.LedgerAccountRole;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerAccountRoleRepository;
+import com.loctell.businessledger.server.ledger.domain.JournalEntry;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository.LedgerRow;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
+import com.loctell.businessledger.server.organizations.persistence.OrganizationRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -26,18 +29,24 @@ public class ReportService {
     private final LedgerJournalService ledgerJournalService;
     private final JournalEntryRepository journalEntryRepository;
     private final LedgerAccountRoleRepository ledgerAccountRoleRepository;
+    private final OrganizationRepository organizationRepository;
+    private final LedgerRepository ledgerRepository;
 
     public ReportService(
             AuthorizationService authorizationService,
             OrganizationMembershipRepository membershipRepository,
             LedgerJournalService ledgerJournalService,
             JournalEntryRepository journalEntryRepository,
-            LedgerAccountRoleRepository ledgerAccountRoleRepository) {
+            LedgerAccountRoleRepository ledgerAccountRoleRepository,
+            OrganizationRepository organizationRepository,
+            LedgerRepository ledgerRepository) {
         this.authorizationService = authorizationService;
         this.membershipRepository = membershipRepository;
         this.ledgerJournalService = ledgerJournalService;
         this.journalEntryRepository = journalEntryRepository;
         this.ledgerAccountRoleRepository = ledgerAccountRoleRepository;
+        this.organizationRepository = organizationRepository;
+        this.ledgerRepository = ledgerRepository;
     }
 
     public record LedgerBalanceRow(UUID ledgerId, String displayName, long balancePaise) {}
@@ -45,6 +54,46 @@ public class ReportService {
     public record OverviewReport(List<LedgerBalanceRow> ledgers, long totalBalancePaise) {}
 
     public record ActivitySummary(long netPrimaryPaiseMovement, int entryCount) {}
+
+    public record EntrySearchRow(
+            UUID entryId,
+            UUID ledgerId,
+            LocalDate entryDate,
+            String entryEvent,
+            String reference,
+            String description,
+            Long amountPaise,
+            UUID transferId,
+            UUID reversesEntryId,
+            UUID reversedByEntryId) {
+
+        static EntrySearchRow from(JournalEntry entry) {
+            return new EntrySearchRow(
+                    entry.id(),
+                    entry.ledgerId(),
+                    entry.entryDate(),
+                    entry.entryEvent(),
+                    entry.reference(),
+                    entry.description(),
+                    entry.amountPaise(),
+                    entry.transferId(),
+                    entry.reversesEntryId(),
+                    entry.reversedByEntryId());
+        }
+    }
+
+    public record EntrySearchPage(List<EntrySearchRow> entries, int page, int size, int totalCount) {}
+
+    public record ReportDateSemantics(String organizationTimezone, String entryDateFieldMeaning) {}
+
+    public ReportDateSemantics dateSemantics(UUID callerId, UUID organizationId) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        String tz = organizationRepository.findTimezoneOrDefault(organizationId);
+        OrganizationTimezoneSupport.parseZoneId(tz);
+        return new ReportDateSemantics(
+                tz,
+                "Report filters use journal entry_date (calendar date). posted_at is not converted; org timezone is for client boundary context.");
+    }
 
     public OverviewReport overview(UUID callerId, UUID organizationId) {
         authorizationService.requireActiveMembership(callerId, organizationId);
@@ -127,6 +176,201 @@ public class ReportService {
                             organizationId, ledgerId, fromDate, toDate, null);
         }
         return new ActivitySummary(movement, count);
+    }
+
+    public EntrySearchPage searchEntries(
+            UUID callerId,
+            UUID organizationId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerId,
+            String entryEvent,
+            String textQuery,
+            int page,
+            int size) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        if (fromDate != null && toDate != null) {
+            validateDateRange(fromDate, toDate);
+        } else if (fromDate != null || toDate != null) {
+            throw LedgerValidationException.badRequest("fromDate and toDate must both be provided or both omitted");
+        }
+        if (ledgerId != null) {
+            authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
+        }
+        String eventFilter = normalizeEventFilter(entryEvent);
+        String textPattern = ReportTextSearch.toIlikePattern(textQuery);
+        if (textPattern == null && fromDate == null && ledgerId == null && eventFilter == null) {
+            throw LedgerValidationException.badRequest(
+                    "Provide at least one filter: date range, ledgerId, entryEvent, or text query");
+        }
+        boolean orgAdmin =
+                membershipRepository
+                        .findActiveMembership(organizationId, callerId)
+                        .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                        .orElse(false);
+        List<UUID> visibleLedgerIds =
+                ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
+                        .map(LedgerRow::id)
+                        .toList();
+        if (ledgerId != null && !visibleLedgerIds.contains(ledgerId)) {
+            throw AuthorizationService.AuthorizationException.forbidden();
+        }
+        var pagination = ReportPagination.validate(page, size);
+        int total =
+                journalEntryRepository.countSearchPostedInLedgers(
+                        organizationId,
+                        visibleLedgerIds,
+                        fromDate,
+                        toDate,
+                        ledgerId,
+                        eventFilter,
+                        textPattern);
+        List<EntrySearchRow> rows =
+                journalEntryRepository
+                        .searchPostedInLedgers(
+                                organizationId,
+                                visibleLedgerIds,
+                                fromDate,
+                                toDate,
+                                ledgerId,
+                                eventFilter,
+                                textPattern,
+                                pagination.size(),
+                                pagination.offset())
+                        .stream()
+                        .map(EntrySearchRow::from)
+                        .toList();
+        return new EntrySearchPage(rows, pagination.page(), pagination.size(), total);
+    }
+
+    /**
+     * Keyset-ordered pages for export streaming ({@code entry_date DESC, id DESC}); stable under concurrent writes.
+     */
+    /** Ledger IDs whose posted rows may appear in an entry-search export artifact (snapshot at generation). */
+    public List<UUID> resolveEntrySearchExportLedgerScope(
+            UUID callerId, UUID organizationId, UUID ledgerFilter) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        if (ledgerFilter != null) {
+            authorizationService.requireLedgerRead(callerId, organizationId, ledgerFilter);
+            return List.of(ledgerFilter);
+        }
+        boolean orgAdmin =
+                membershipRepository
+                        .findActiveMembership(organizationId, callerId)
+                        .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                        .orElse(false);
+        return ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
+                .map(LedgerRow::id)
+                .sorted()
+                .toList();
+    }
+
+    public List<EntrySearchRow> searchEntriesKeysetForExport(
+            UUID callerId,
+            UUID organizationId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerId,
+            String entryEvent,
+            String textQuery,
+            LocalDate cursorEntryDate,
+            UUID cursorEntryId,
+            int limit) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        boolean orgAdmin =
+                membershipRepository
+                        .findActiveMembership(organizationId, callerId)
+                        .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                        .orElse(false);
+        List<UUID> scope =
+                ledgerId != null
+                        ? List.of(ledgerId)
+                        : ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
+                                .map(LedgerRow::id)
+                                .sorted()
+                                .toList();
+        return searchEntriesKeysetForExportWithLedgerScope(
+                callerId,
+                organizationId,
+                fromDate,
+                toDate,
+                ledgerId,
+                entryEvent,
+                textQuery,
+                cursorEntryDate,
+                cursorEntryId,
+                limit,
+                scope);
+    }
+
+    /**
+     * Keyset page for export using a fixed ledger scope snapshot (does not recompute visibility per page).
+     */
+    public List<EntrySearchRow> searchEntriesKeysetForExportWithLedgerScope(
+            UUID callerId,
+            UUID organizationId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textQuery,
+            LocalDate cursorEntryDate,
+            UUID cursorEntryId,
+            int limit,
+            List<UUID> ledgerScope) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        if (fromDate != null && toDate != null) {
+            validateDateRange(fromDate, toDate);
+        } else if (fromDate != null || toDate != null) {
+            throw LedgerValidationException.badRequest("fromDate and toDate must both be provided or both omitted");
+        }
+        if (ledgerFilter != null && !ledgerScope.contains(ledgerFilter)) {
+            throw AuthorizationService.AuthorizationException.forbidden();
+        }
+        assertEntrySearchExportScopeStillReadable(callerId, organizationId, ledgerScope);
+        String eventFilter = normalizeEventFilter(entryEvent);
+        String textPattern = ReportTextSearch.toIlikePattern(textQuery);
+        int pageSize = Math.min(Math.max(limit, 1), ReportPagination.MAX_PAGE_SIZE);
+        List<EntrySearchRow> rows =
+                journalEntryRepository
+                        .searchPostedInLedgersKeyset(
+                                organizationId,
+                                ledgerScope,
+                                fromDate,
+                                toDate,
+                                ledgerFilter,
+                                eventFilter,
+                                textPattern,
+                                cursorEntryDate,
+                                cursorEntryId,
+                                pageSize)
+                        .stream()
+                        .map(EntrySearchRow::from)
+                        .toList();
+        for (EntrySearchRow row : rows) {
+            if (row.ledgerId() != null && !ledgerScope.contains(row.ledgerId())) {
+                throw new IllegalStateException("entry search export row outside fixed ledger scope");
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * Fail-closed: members lose export processing mid-flight if any scoped ledger grant is revoked.
+     */
+    public void assertEntrySearchExportScopeStillReadable(
+            UUID callerId, UUID organizationId, List<UUID> ledgerScope) {
+        boolean orgAdmin =
+                membershipRepository
+                        .findActiveMembership(organizationId, callerId)
+                        .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                        .orElse(false);
+        if (orgAdmin) {
+            return;
+        }
+        for (UUID ledgerId : ledgerScope) {
+            authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
+        }
     }
 
     private static void validateDateRange(LocalDate from, LocalDate to) {

@@ -116,11 +116,11 @@ Run with `SPRING_PROFILES_ACTIVE=local` and configured `WEBAUTHN_*` / `JWT_*` va
 
 Docs: [phase-4-implementation-plan.md](docs/phase-4-implementation-plan.md), [roadmap gap analysis](docs/phase-4-roadmap-gap-analysis.md), [legacy journal deprecation stages](docs/legacy-journal-api-deprecation.md), [ADR-0003](docs/decisions/ADR-0003-organization-general-ledger.md), [openapi-phase4.yaml](docs/openapi-phase4.yaml).
 
-**Phase 5 (in progress):** [reports overview/activity](docs/phase-5-readiness.md), [openapi-phase5.yaml](docs/openapi-phase5.yaml).
+**Phase 5 (partial):** overview/activity, entry search, async CSV exports, org `timezone` (V9) — see [phase-5-readiness.md](docs/phase-5-readiness.md), [openapi-phase5.yaml](docs/openapi-phase5.yaml).
 
 ## Deferred to later phases
 
-- Phase 5 reports/exports; Phase 6 staging/hosting; Phase 7 Flutter API handoff
+- Phase 5 completion (PDF, production p95 targets, org timezone settings API); Phase 6 staging/hosting; Phase 7 Flutter API handoff
 - Formal `business` entity API (Phase 3 partial)
 - Platform org provisioning HTTP API
 - Production login domain / mobile associated domains

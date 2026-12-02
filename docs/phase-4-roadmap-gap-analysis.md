@@ -51,7 +51,7 @@ Org-wide `/journal-entries/{id}/reverse` without ledger context remains **org-ad
 
 ## Phase 5 status
 
-Initial report endpoints shipped; see [phase-5-readiness.md](phase-5-readiness.md). **Not complete:** async export jobs, org timezone column, entry search across org, performance profiling.
+Phase 5 core shipped; see [phase-5-readiness.md](phase-5-readiness.md). **Remaining:** PDF export, org timezone PATCH API, production p95 evidence.
 
 ---
 

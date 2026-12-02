@@ -2,6 +2,8 @@ package com.loctell.businessledger.server.reports.api;
 
 import com.loctell.businessledger.server.reports.ReportService;
 import com.loctell.businessledger.server.reports.ReportService.ActivitySummary;
+import com.loctell.businessledger.server.reports.ReportService.EntrySearchPage;
+import com.loctell.businessledger.server.reports.ReportService.EntrySearchRow;
 import com.loctell.businessledger.server.reports.ReportService.LedgerBalanceRow;
 import com.loctell.businessledger.server.reports.ReportService.OverviewReport;
 import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
@@ -59,6 +61,36 @@ public class ReportController {
         return ActivityResponse.from(fromDate, toDate, summary);
     }
 
+    @GetMapping(path = "/date-semantics", produces = MediaType.APPLICATION_JSON_VALUE)
+    public DateSemanticsResponse dateSemantics(@PathVariable UUID organizationId) {
+        var semantics = reportService.dateSemantics(currentUserProvider.requireUserId(), organizationId);
+        return new DateSemanticsResponse(semantics.organizationTimezone(), semantics.entryDateFieldMeaning());
+    }
+
+    @GetMapping(path = "/entries", produces = MediaType.APPLICATION_JSON_VALUE)
+    public EntrySearchResponse searchEntries(
+            @PathVariable UUID organizationId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate,
+            @RequestParam(required = false) UUID ledgerId,
+            @RequestParam(required = false) String entryEvent,
+            @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        var result =
+                reportService.searchEntries(
+                        currentUserProvider.requireUserId(),
+                        organizationId,
+                        fromDate,
+                        toDate,
+                        ledgerId,
+                        entryEvent,
+                        q,
+                        page,
+                        size);
+        return EntrySearchResponse.from(result);
+    }
+
     public record OverviewResponse(List<LedgerBalanceResponse> ledgers, long totalBalancePaise) {
         static OverviewResponse from(OverviewReport report) {
             return new OverviewResponse(
@@ -76,6 +108,45 @@ public class ReportController {
             LocalDate fromDate, LocalDate toDate, long netPrimaryPaiseMovement, int entryCount) {
         static ActivityResponse from(LocalDate from, LocalDate to, ActivitySummary summary) {
             return new ActivityResponse(from, to, summary.netPrimaryPaiseMovement(), summary.entryCount());
+        }
+    }
+
+    public record DateSemanticsResponse(String organizationTimezone, String entryDateFieldMeaning) {}
+
+    public record EntrySearchResponse(
+            List<EntrySearchItem> entries, int page, int size, int totalCount) {
+        static EntrySearchResponse from(EntrySearchPage page) {
+            return new EntrySearchResponse(
+                    page.entries().stream().map(EntrySearchItem::from).toList(),
+                    page.page(),
+                    page.size(),
+                    page.totalCount());
+        }
+    }
+
+    public record EntrySearchItem(
+            UUID entryId,
+            UUID ledgerId,
+            LocalDate entryDate,
+            String entryEvent,
+            String reference,
+            String description,
+            Long amountPaise,
+            UUID transferId,
+            UUID reversesEntryId,
+            UUID reversedByEntryId) {
+        static EntrySearchItem from(EntrySearchRow row) {
+            return new EntrySearchItem(
+                    row.entryId(),
+                    row.ledgerId(),
+                    row.entryDate(),
+                    row.entryEvent(),
+                    row.reference(),
+                    row.description(),
+                    row.amountPaise(),
+                    row.transferId(),
+                    row.reversesEntryId(),
+                    row.reversedByEntryId());
         }
     }
 }

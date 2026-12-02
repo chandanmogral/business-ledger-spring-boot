@@ -19,7 +19,7 @@ public class OrganizationRepository {
     public Optional<OrganizationSummary> findById(UUID id) {
         return jdbc.sql(
                         """
-                        SELECT id, name, status FROM app.organization WHERE id = :id
+                        SELECT id, name, status, timezone FROM app.organization WHERE id = :id
                         """)
                 .param("id", id)
                 .query(
@@ -27,8 +27,28 @@ public class OrganizationRepository {
                                 new OrganizationSummary(
                                         rs.getObject("id", UUID.class),
                                         rs.getString("name"),
-                                        OrganizationStatus.valueOf(rs.getString("status"))))
+                                        OrganizationStatus.valueOf(rs.getString("status")),
+                                        rs.getString("timezone")))
                 .optional();
+    }
+
+    public String findTimezoneOrDefault(UUID organizationId) {
+        return jdbc.sql("SELECT timezone FROM app.organization WHERE id = :id")
+                .param("id", organizationId)
+                .query(String.class)
+                .optional()
+                .orElse(com.loctell.businessledger.server.reports.OrganizationTimezoneSupport.DEFAULT_TIMEZONE);
+    }
+
+    public int updateTimezone(UUID organizationId, String timezone) {
+        return jdbc.sql(
+                        """
+                        UPDATE app.organization SET timezone = :timezone, updated_at = NOW()
+                        WHERE id = :id
+                        """)
+                .param("timezone", timezone)
+                .param("id", organizationId)
+                .update();
     }
 
     public UUID insert(String name, String slug, OrganizationStatus status) {
@@ -45,5 +65,5 @@ public class OrganizationRepository {
                 .single();
     }
 
-    public record OrganizationSummary(UUID id, String name, OrganizationStatus status) {}
+    public record OrganizationSummary(UUID id, String name, OrganizationStatus status, String timezone) {}
 }

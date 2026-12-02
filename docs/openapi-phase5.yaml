@@ -1,14 +1,63 @@
 openapi: 3.0.3
 info:
-  title: Business Ledger API — reports (Phase 5 foundation)
+  title: Business Ledger API — reports (Phase 5)
   version: 0.5.0
   description: |
-    Read-only aggregates in integer paise. Date boundaries use `entry_date` inclusive (`fromDate`..`toDate`).
+    Read-only aggregates and exports in integer paise.
+    Date filters use inclusive `journal_entry.entry_date` calendar dates.
+    Organization `timezone` (IANA) is exposed for client boundary context; reports do not convert `posted_at`.
 paths:
+  /api/v1/organizations/{organizationId}/settings/timezone:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Organization IANA timezone (read)
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update organization IANA timezone
+      description: Active org admin only. Validates with `ZoneId`; does not change inclusive `entry_date` report semantics.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [timezone]
+              properties:
+                timezone: { type: string, example: Asia/Kolkata }
   /api/v1/organizations/{organizationId}/reports/overview:
     get:
       security: [{ bearerAuth: [] }]
       summary: Visible ledger balances and org total (paise)
+  /api/v1/organizations/{organizationId}/reports/date-semantics:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Organization timezone and entry_date semantics
+  /api/v1/organizations/{organizationId}/reports/entries:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search posted entries on visible ledgers
+      parameters:
+        - in: query
+          name: fromDate
+          schema: { type: string, format: date }
+        - in: query
+          name: toDate
+          schema: { type: string, format: date }
+        - in: query
+          name: ledgerId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: entryEvent
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string, description: reference/description ILIKE search (min 2 chars) }
+        - in: query
+          name: page
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, default: 25, maximum: 100 }
   /api/v1/organizations/{organizationId}/reports/activity:
     get:
       security: [{ bearerAuth: [] }]
@@ -38,9 +87,61 @@ paths:
         - in: query
           name: entryEvent
           schema: { type: string }
+  /api/v1/organizations/{organizationId}/reports/exports:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create async CSV export job
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+      responses:
+        '409':
+          description: Idempotency key reused with different request content or requester
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExportRequest'
+  /api/v1/organizations/{organizationId}/reports/exports/{exportId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export job status
+      description: |
+        Active membership required. Requester or org admin. Job parameters are re-validated when present.
+        For `ENTRY_SEARCH`, incomplete jobs (`PENDING`, `PROCESSING`, `FAILED`) may be polled before ledger scope rows
+        exist. Completed `ENTRY_SEARCH` jobs require current read access to every ledger in the persisted scope
+        (org admin bypass). Responses do not expose scope details on denial.
+  /api/v1/organizations/{organizationId}/reports/exports/{exportId}/download:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Stream completed CSV artifact (requester or org admin)
+      description: |
+        Only `COMPLETED` jobs with an artifact. `ENTRY_SEARCH` downloads require persisted scope and current read
+        access to every scoped ledger (org admin bypass). Artifact is not regenerated at download time.
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  schemas:
+    CreateExportRequest:
+      type: object
+      required: [reportType, format, parameters]
+      properties:
+        reportType:
+          type: string
+          enum: [OVERVIEW, LEDGER_ACTIVITY, ORG_ACTIVITY, ENTRY_SEARCH]
+        format:
+          type: string
+          enum: [CSV, PDF]
+        parameters:
+          type: object
+          properties:
+            fromDate: { type: string, format: date }
+            toDate: { type: string, format: date }
+            ledgerId: { type: string, format: uuid }
+            entryEvent: { type: string }
+            textQuery: { type: string }

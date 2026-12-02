@@ -62,3 +62,17 @@ Integration test notes: [testing.md](testing.md).
 - Without a configured provider, messages stay `FAILED` with `email delivery unavailable` — not `SENT`.
 - Retry: re-run the outbox worker (post-commit listener is wake-up only).
 - Local: `GET /api/v1/dev/notification-outbox` is redacted; `RecordingEmailDeliveryGateway` records delivery metadata in tests only.
+
+## Report exports (Phase 5)
+
+- **Storage type:** `REPORT_EXPORT_STORAGE_TYPE` = `local` (default) or `s3`.
+- **Local/dev:** `REPORT_EXPORT_STORAGE_PATH` (default `./data/report-exports`). Artifacts under `{base}/{organizationId}/{jobId}_{claimToken}.csv`.
+- **S3-compatible:** set `REPORT_EXPORT_S3_BUCKET`, `REPORT_EXPORT_S3_REGION`, and optionally `REPORT_EXPORT_S3_ENDPOINT` (MinIO/LocalStack). Use `REPORT_EXPORT_S3_ACCESS_KEY_ID` / `REPORT_EXPORT_S3_SECRET_ACCESS_KEY` from environment or IAM role (omit static keys on AWS when using instance/task role). Object keys: `{organizationId}/{jobId}_{claimToken}.csv` (private bucket; no public ACLs). Never log secret values.
+- **Authority:** DB job rows remain the source for authorization, expiry, and artifact key references regardless of storage backend. `ReportExportMaintenance` deletes expired artifacts via the configured adapter.
+- **Worker:** scheduled maintenance (`REPORT_EXPORT_MAINTENANCE_MS`, default 60s) recovers stale `PROCESSING` leases (`REPORT_EXPORT_LEASE_SECONDS`), marks expired `COMPLETED` jobs as `EXPIRED`, deletes artifacts, and drains one pending job per tick. Post-commit listener also wakes the worker after job create when `auto-dispatch-after-commit` is true.
+- **Artifacts:** each claim assigns `processing_claim_token`; workers write `{jobId}_{claimToken}.csv.part`, publish to `{jobId}_{claimToken}.csv` only on success, and delete only that attempt’s paths on failure, stale completion, or retry. Completion updates require matching `processing_claimed_at` and `processing_claim_token` (stale workers cannot publish or delete another attempt’s artifact).
+- **ENTRY_SEARCH access:** the worker resolves ledger scope once per attempt, uses that fixed list for every keyset page (no per-page visibility refresh), re-validates member ledger grants before each page (fail-closed on mid-flight revocation), and atomically persists `report_export_job_ledger_scope` with `COMPLETED` under the active claim token. Status and download re-check read access to every scoped ledger (org admin bypass).
+- **Idempotency:** `Idempotency-Key` is scoped per organization. Identical requester + report type + format + canonical parameters return the existing job; mismatches return HTTP 409.
+- **Retention:** `REPORT_EXPORT_TTL_HOURS` (default 72). After expiry, status becomes `EXPIRED` and local files are removed when maintenance runs.
+- **Limits:** `REPORT_EXPORT_MAX_ROWS` (default 100000) per CSV; page size for live search capped at 100.
+- **Logs:** do not log export parameters containing user text or CSV body content.

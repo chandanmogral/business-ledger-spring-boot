@@ -7,6 +7,13 @@ spring:
       connection-timeout: 10000
 
 business-ledger:
+  report-exports:
+    storage-base-path: target/report-exports-test
+    processing-lease-seconds: 120
+    artifact-ttl-hours: 24
+    max-export-rows: 10000
+    auto-dispatch-after-commit: false
+    maintenance-interval-ms: 3600000
   invitations:
     default-ttl-hours: 168
     delivery:

@@ -18,6 +18,15 @@ import java.util.UUID;
 @Repository
 public class JournalEntryRepository {
 
+    /** Columns loaded by {@link #mapEntry} for posted-entry search/list queries. */
+    private static final String JOURNAL_ENTRY_MAP_SELECT_COLUMNS =
+            """
+            id, organization_id, status, entry_date, description, reference, idempotency_key,
+                   created_by_user_id, posted_at, posted_by_user_id, reverses_entry_id,
+                   reversed_by_entry_id, created_at, updated_at,
+                   ledger_id, entry_event, transfer_id, amount_paise
+            """;
+
     private final JdbcClient jdbc;
 
     public JournalEntryRepository(JdbcClient jdbc) {
@@ -235,6 +244,229 @@ public class JournalEntryRepository {
         }
         Integer count = query.query(Integer.class).single();
         return count == null ? 0 : count;
+    }
+
+    public List<JournalEntry> searchPostedInLedgers(
+            UUID organizationId,
+            List<UUID> ledgerIds,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textPattern,
+            int limit,
+            int offset) {
+        if (ledgerIds.isEmpty()) {
+            return List.of();
+        }
+        var sql = new StringBuilder();
+        appendSearchPostedInLedgersQueryPrefix(sql, false);
+        appendSearchPostedPredicates(sql, fromDate, toDate, ledgerFilter, entryEvent, textPattern);
+        sql.append(" ORDER BY entry_date DESC, id DESC LIMIT :limit OFFSET :offset");
+        return bindSearchPostedParams(
+                        jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerIds", ledgerIds),
+                        fromDate,
+                        toDate,
+                        ledgerFilter,
+                        entryEvent,
+                        textPattern)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(this::mapEntry)
+                .list();
+    }
+
+    /**
+     * {@code EXPLAIN} for the same SELECT projection, predicates, ordering, and pagination as
+     * {@link #searchPostedInLedgers}.
+     */
+    public List<String> explainSearchPostedInLedgers(
+            UUID organizationId,
+            List<UUID> ledgerIds,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textPattern,
+            int limit,
+            int offset) {
+        if (ledgerIds.isEmpty()) {
+            return List.of();
+        }
+        var sql = new StringBuilder();
+        appendSearchPostedInLedgersQueryPrefix(sql, true);
+        appendSearchPostedPredicates(sql, fromDate, toDate, ledgerFilter, entryEvent, textPattern);
+        sql.append(" ORDER BY entry_date DESC, id DESC LIMIT :limit OFFSET :offset");
+        return bindSearchPostedParams(
+                        jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerIds", ledgerIds),
+                        fromDate,
+                        toDate,
+                        ledgerFilter,
+                        entryEvent,
+                        textPattern)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(String.class)
+                .list();
+    }
+
+    public List<JournalEntry> searchPostedInLedgersKeyset(
+            UUID organizationId,
+            List<UUID> ledgerIds,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textPattern,
+            LocalDate cursorEntryDate,
+            UUID cursorEntryId,
+            int limit) {
+        if (ledgerIds.isEmpty()) {
+            return List.of();
+        }
+        var sql = new StringBuilder();
+        appendSearchPostedInLedgersQueryPrefix(sql, false);
+        if (fromDate != null) {
+            sql.append(" AND entry_date >= :fromDate");
+        }
+        if (toDate != null) {
+            sql.append(" AND entry_date <= :toDate");
+        }
+        if (ledgerFilter != null) {
+            sql.append(" AND ledger_id = :ledgerId");
+        }
+        if (entryEvent != null && !entryEvent.isBlank()) {
+            sql.append(" AND entry_event = :entryEvent");
+        }
+        if (textPattern != null) {
+            sql.append(
+                    " AND (reference ILIKE :textPattern ESCAPE '\\' OR description ILIKE :textPattern ESCAPE '\\')");
+        }
+        if (cursorEntryDate != null && cursorEntryId != null) {
+            sql.append(
+                    " AND (entry_date < :cursorDate OR (entry_date = :cursorDate AND id < :cursorId))");
+        }
+        sql.append(" ORDER BY entry_date DESC, id DESC LIMIT :limit");
+        var query =
+                jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerIds", ledgerIds);
+        if (fromDate != null) {
+            query = query.param("fromDate", fromDate);
+        }
+        if (toDate != null) {
+            query = query.param("toDate", toDate);
+        }
+        if (ledgerFilter != null) {
+            query = query.param("ledgerId", ledgerFilter);
+        }
+        if (entryEvent != null && !entryEvent.isBlank()) {
+            query = query.param("entryEvent", entryEvent.trim());
+        }
+        if (textPattern != null) {
+            query = query.param("textPattern", textPattern);
+        }
+        if (cursorEntryDate != null && cursorEntryId != null) {
+            query = query.param("cursorDate", cursorEntryDate).param("cursorId", cursorEntryId);
+        }
+        return query.param("limit", limit).query(this::mapEntry).list();
+    }
+
+    public int countSearchPostedInLedgers(
+            UUID organizationId,
+            List<UUID> ledgerIds,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textPattern) {
+        if (ledgerIds.isEmpty()) {
+            return 0;
+        }
+        var sql =
+                new StringBuilder(
+                        """
+                        SELECT COUNT(*) FROM app.journal_entry
+                        WHERE organization_id = :orgId AND status = 'POSTED'
+                          AND ledger_id IS NOT NULL
+                          AND ledger_id IN (:ledgerIds)
+                        """);
+        appendSearchPostedPredicates(sql, fromDate, toDate, ledgerFilter, entryEvent, textPattern);
+        Integer count =
+                bindSearchPostedParams(
+                                jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerIds", ledgerIds),
+                                fromDate,
+                                toDate,
+                                ledgerFilter,
+                                entryEvent,
+                                textPattern)
+                        .query(Integer.class)
+                        .single();
+        return count == null ? 0 : count;
+    }
+
+    private static void appendSearchPostedInLedgersQueryPrefix(StringBuilder sql, boolean explain) {
+        if (explain) {
+            sql.append("EXPLAIN (FORMAT TEXT)\n");
+        }
+        sql.append("SELECT ")
+                .append(JOURNAL_ENTRY_MAP_SELECT_COLUMNS)
+                .append(
+                        """
+                        
+                        FROM app.journal_entry
+                        WHERE organization_id = :orgId AND status = 'POSTED'
+                          AND ledger_id IS NOT NULL
+                          AND ledger_id IN (:ledgerIds)
+                        """);
+    }
+
+    private static void appendSearchPostedPredicates(
+            StringBuilder sql,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textPattern) {
+        if (fromDate != null) {
+            sql.append(" AND entry_date >= :fromDate");
+        }
+        if (toDate != null) {
+            sql.append(" AND entry_date <= :toDate");
+        }
+        if (ledgerFilter != null) {
+            sql.append(" AND ledger_id = :ledgerId");
+        }
+        if (entryEvent != null && !entryEvent.isBlank()) {
+            sql.append(" AND entry_event = :entryEvent");
+        }
+        if (textPattern != null) {
+            sql.append(
+                    " AND (reference ILIKE :textPattern ESCAPE '\\' OR description ILIKE :textPattern ESCAPE '\\')");
+        }
+    }
+
+    private JdbcClient.StatementSpec bindSearchPostedParams(
+            JdbcClient.StatementSpec query,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID ledgerFilter,
+            String entryEvent,
+            String textPattern) {
+        if (fromDate != null) {
+            query = query.param("fromDate", fromDate);
+        }
+        if (toDate != null) {
+            query = query.param("toDate", toDate);
+        }
+        if (ledgerFilter != null) {
+            query = query.param("ledgerId", ledgerFilter);
+        }
+        if (entryEvent != null && !entryEvent.isBlank()) {
+            query = query.param("entryEvent", entryEvent.trim());
+        }
+        if (textPattern != null) {
+            query = query.param("textPattern", textPattern);
+        }
+        return query;
     }
 
     public long netPaiseOnPrimaryAccountInRange(

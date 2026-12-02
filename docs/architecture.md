@@ -20,7 +20,7 @@ review, not by separate Maven modules yet.
 | `businesses` | Business entities (later) |
 | `ledgers` | Ledger definitions, grants, ledger-scoped journal API, transfers (Phase 4, V8) |
 | `ledger` | Organization chart of accounts, legacy org journal drafts, shared posting services |
-| `reports` | Read models and reporting (**Phase 5 — next**) |
+| `reports` | Overview, activity, entry search, async CSV exports (Phase 5) |
 | `audit` | Immutable audit trail (later) |
 
 ## Dependency direction
@@ -55,4 +55,4 @@ See [security.md](security.md) and [openapi-phase2.yaml](openapi-phase2.yaml).
 
 ## Still deferred
 
-Business CRUD, platform org provisioning HTTP API, reports/exports (Phase 3 partial, **Phase 5 next**). Ledger-scoped journal is implemented; legacy org `/journal-entries` retained per [legacy-journal-api-deprecation.md](legacy-journal-api-deprecation.md).
+Business CRUD, platform org provisioning HTTP API (Phase 3 partial). Phase 5 reports: `ReportService` + `reports.export` (DB jobs, `local` or `s3` `ReportExportStorage`, scheduled worker). PDF export deferred pending product layout spec. Ledger-scoped journal is implemented; legacy org `/journal-entries` retained per [legacy-journal-api-deprecation.md](legacy-journal-api-deprecation.md).

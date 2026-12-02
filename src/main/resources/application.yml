@@ -60,6 +60,19 @@ management:
       application: ${spring.application.name}
 
 business-ledger:
+  report-exports:
+    storage-type: ${REPORT_EXPORT_STORAGE_TYPE:local}
+    storage-base-path: ${REPORT_EXPORT_STORAGE_PATH:./data/report-exports}
+    s3-bucket: ${REPORT_EXPORT_S3_BUCKET:}
+    s3-region: ${REPORT_EXPORT_S3_REGION:}
+    s3-endpoint: ${REPORT_EXPORT_S3_ENDPOINT:}
+    s3-access-key-id: ${REPORT_EXPORT_S3_ACCESS_KEY_ID:}
+    s3-secret-access-key: ${REPORT_EXPORT_S3_SECRET_ACCESS_KEY:}
+    processing-lease-seconds: ${REPORT_EXPORT_LEASE_SECONDS:300}
+    artifact-ttl-hours: ${REPORT_EXPORT_TTL_HOURS:72}
+    max-export-rows: ${REPORT_EXPORT_MAX_ROWS:100000}
+    auto-dispatch-after-commit: true
+    maintenance-interval-ms: ${REPORT_EXPORT_MAINTENANCE_MS:60000}
   invitations:
     default-ttl-hours: ${INVITATION_DEFAULT_TTL_HOURS:168}
     delivery:
