@@ -21,3 +21,33 @@ jobs:
 
       - name: Build with Maven Wrapper
         run: ./mvnw -B -ntp -Dmaven.test.skip=true clean package
+
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22.23.5
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Dependency audit
+        run: npm run audit:ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Production build
+        run: npm run build

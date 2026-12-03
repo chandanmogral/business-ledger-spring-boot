@@ -29,3 +29,9 @@ Thumbs.db
 # Logs
 logs/
 *.log
+
+# Web (Next.js) — see web/.gitignore for detail
+web/node_modules/
+web/.next/
+web/out/
+web/coverage/

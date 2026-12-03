@@ -1,0 +1,1 @@
+Browser-only utilities (no Node APIs). Phase 2+ session UX and client formatters belong here.

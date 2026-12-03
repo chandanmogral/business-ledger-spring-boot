@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+coverage
+.git
+.gitignore
+README.md
+.env
+.env.*
+!.env.example
+*.md
+npm-debug.log*

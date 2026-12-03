@@ -12,12 +12,15 @@ Flyway, Docker Compose for local development, and CI build verification.
 | Spring Boot | **3.5.16** (Maven Central parent BOM) |
 | PostgreSQL (local Compose) | **16.6** (`postgres:16.6-bookworm`) |
 | Maven Wrapper | **3.9.9** (generated; use `./mvnw`) |
+| Node.js (web) | **22.23.5** LTS — see `web/.nvmrc` and `web/package.json` `engines` |
+| Next.js (web) | **16.5.0** (Active LTS) — see [web/README.md](web/README.md) |
 
 ## Prerequisites
 
 - JDK **17** (Temurin **17.0.21** or compatible 17.x patch)
 - Docker with Compose v2 (for the full local stack)
 - Optional: PostgreSQL 16+ if you run the API on the host without Compose
+- Optional: **Node.js 22.23.5** if you develop the web app on the host (see `web/README.md`)
 
 ## Quick start — Docker Compose
 
@@ -26,12 +29,16 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The API waits until PostgreSQL is healthy, then Flyway runs migrations on startup.
+This starts **three separate services**: PostgreSQL, the Spring API, and the Next.js web app. The API waits until PostgreSQL is healthy, then Flyway runs migrations on startup. The web service does not depend on API readiness in Phase 1.
 
-Compose publishes **API and PostgreSQL ports on `127.0.0.1` only** (not the LAN). The API still connects to Postgres via the internal hostname `db`.
+Compose publishes **web, API, and PostgreSQL ports on `127.0.0.1` only** (not the LAN). The API connects to Postgres via the internal hostname `db`.
 
-- App health: `http://127.0.0.1:8080/api/v1/health`
-- Readiness: `http://127.0.0.1:8080/actuator/health/readiness`
+| Service | URL |
+|---------|-----|
+| Web UI | `http://127.0.0.1:3000` (`WEB_PORT` overrides the host port) |
+| API health | `http://127.0.0.1:8080/api/v1/health` |
+| API readiness | `http://127.0.0.1:8080/actuator/health/readiness` |
+| Web health | `http://127.0.0.1:3000/api/health` |
 
 Actuator exposes **`health` only** on the app port (no public `metrics` until access control or an internal scrape path is designed).
 
@@ -86,9 +93,25 @@ Phase 1 includes only `V1__baseline.sql` (empty `app` schema placeholder).
 See [docs/operations.md](docs/operations.md) for health paths and logging expectations.
 See [docs/architecture.md](docs/architecture.md) for module boundaries and API versioning.
 
+## Web UI (Phase 1 foundation)
+
+The browser client lives in [`web/`](web/) as an independent **Next.js + TypeScript** project (separate Node runtime and Docker image from Spring Boot). Phase 1 provides:
+
+- Responsive application shell and Ledger-aligned design tokens (no fabricated balances or entries)
+- `docker compose up --build` for **database + API + web** on loopback
+- CI **web** job: `npm ci`, lint, typecheck, production build (parallel to the Maven job)
+
+**Not in Phase 1:** passkey login, BFF session/cookies, API integration, business authorization, or financial workflows. See [docs/web-ui-development-plan.md](docs/web-ui-development-plan.md) and [web/README.md](web/README.md).
+
+**Web-only dev** (from `web/`): `npm ci` && `npm run dev` → `http://localhost:3000` while the API runs separately (Compose or `./mvnw spring-boot:run`).
+
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs JDK 17 Temurin and `./mvnw -B -ntp -Dmaven.test.skip=true clean package`
+GitHub Actions (`.github/workflows/ci.yml`) runs, in parallel:
+
+- **Java:** JDK 17 Temurin and `./mvnw -B -ntp -Dmaven.test.skip=true clean package`
+- **Web:** Node 22, `npm ci`, lint, typecheck, and production build in `web/`
+
 on push/PR to `main` or `master`. Initialize git and push to GitHub to enable it.
 
 ## Phase 3 (organization invitations)

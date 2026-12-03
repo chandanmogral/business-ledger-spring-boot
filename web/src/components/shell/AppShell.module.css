@@ -1,0 +1,125 @@
+.shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bl-space-4);
+  min-height: var(--bl-header-height);
+  padding: var(--bl-space-3) var(--bl-space-4);
+  background: var(--bl-color-surface);
+  border-bottom: 1px solid var(--bl-color-line);
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bl-space-1);
+}
+
+.brandTitle {
+  margin: 0;
+  font-size: var(--bl-font-size-xl);
+  font-weight: var(--bl-font-weight-bold);
+  color: var(--bl-color-navy);
+  line-height: var(--bl-line-height-tight);
+}
+
+.brandSubtitle {
+  margin: 0;
+  font-size: var(--bl-font-size-sm);
+  color: var(--bl-color-muted);
+}
+
+.phaseBadge {
+  font-size: var(--bl-font-size-xs);
+  font-weight: var(--bl-font-weight-semibold);
+  color: var(--bl-color-navy);
+  background: var(--bl-color-navy-soft);
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-pill);
+  padding: var(--bl-space-1) var(--bl-space-3);
+  white-space: nowrap;
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.rail {
+  display: none;
+  flex-direction: column;
+  width: var(--bl-nav-rail-width);
+  padding: var(--bl-space-4);
+  gap: var(--bl-space-2);
+  background: var(--bl-color-surface);
+  border-right: 1px solid var(--bl-color-line);
+}
+
+.railLabel {
+  margin: 0 0 var(--bl-space-2);
+  font-size: var(--bl-font-size-xs);
+  font-weight: var(--bl-font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bl-color-muted);
+}
+
+.navList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--bl-space-1);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--bl-space-4);
+  padding-bottom: calc(var(--bl-bottom-nav-height) + var(--bl-space-6));
+}
+
+.mainInner {
+  max-width: var(--bl-shell-max-width);
+  margin: 0 auto;
+}
+
+.bottomNav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  min-height: var(--bl-bottom-nav-height);
+  background: var(--bl-color-surface);
+  border-top: 1px solid var(--bl-color-line);
+  padding: var(--bl-space-1) var(--bl-space-2) env(safe-area-inset-bottom, 0);
+}
+
+@media (min-width: 768px) {
+  .rail {
+    display: flex;
+  }
+
+  .bottomNav {
+    display: none;
+  }
+
+  .main {
+    padding: var(--bl-space-6) var(--bl-space-8);
+    padding-bottom: var(--bl-space-8);
+  }
+}

@@ -1,0 +1,1 @@
+Server-only helpers for future BFF route handlers. Do not import from client components.
