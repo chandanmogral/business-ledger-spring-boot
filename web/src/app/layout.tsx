@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import { AppShell } from "@/components/shell/AppShell";
 import "@/styles/globals.css";
 
 export const metadata: Metadata = {
   title: "Business Ledger",
-  description: "Business Ledger web client foundation",
+  description: "Business Ledger web client",
 };
 
 export default function RootLayout({
@@ -14,9 +13,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>
-        <AppShell>{children}</AppShell>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

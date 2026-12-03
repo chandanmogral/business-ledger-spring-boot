@@ -18,6 +18,7 @@ enum RefreshSessionRowMapper implements RowMapper<RefreshSessionRow> {
                 rs.getObject("token_family_id", UUID.class),
                 rs.getTimestamp("issued_at").toInstant(),
                 rs.getTimestamp("expires_at").toInstant(),
+                rs.getTimestamp("family_absolute_expires_at").toInstant(),
                 rs.getTimestamp("rotated_at") != null ? rs.getTimestamp("rotated_at").toInstant() : null,
                 rs.getTimestamp("revoked_at") != null ? rs.getTimestamp("revoked_at").toInstant() : null,
                 rs.getObject("replaced_by_id", UUID.class));

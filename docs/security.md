@@ -70,6 +70,8 @@ Auth rate limits are **in-memory per process** only; they do not protect horizon
 - **Access** — short-lived signed JWT (`sub`, `iss`, `aud`, `iat`, `exp`, `jti` only).
 - **Refresh** — opaque token, stored as SHA-256 hash only; rotates on use; reuse revokes the family.
 - Suspended users cannot refresh; suspending a user revokes sessions when enforced at auth time.
+- **Refresh family absolute cap (web-aligned):** `family_absolute_expires_at` enforces a **24-hour** ceiling from first issuance; rotation cannot extend it (Flyway V11).
+- **Web BFF:** browsers receive only an opaque session cookie. Access and refresh credentials are encrypted server-side in `web_bff.session` (AES-GCM), accessed only by DB role `web_bff_session` (no `app` schema access). Token responses include `refreshTokenFamilyId` for BFF correlation without reading refresh rows. BFF routes validate exact `Origin`, CSRF on state-changing calls, and never return backend tokens in JSON. Idle (**30 minutes** throttled activity) and absolute (**24 hours** from passkey sign-in) limits are enforced on the BFF; Spring remains authoritative on API authorization. Flyway **V13** sets the role password **once** per database; afterward the deployment secret, PostgreSQL role password, and `WEB_BFF_DATABASE_URL` must stay aligned — see the production rotation runbook in [web-phase2-session.md](web-phase2-session.md). Local Compose uses a fixed local role password and does not follow that runbook.
 
 ## WebAuthn configuration
 

@@ -32,7 +32,7 @@ public class AuthTokenController {
     public TokenResponse logout(@Valid @RequestBody LogoutRequest request) {
         currentUserProvider.requireUserId();
         sessionTokenService.revokeCurrentRefreshToken(request.refreshToken());
-        return new TokenResponse(null, null, null, null);
+        return new TokenResponse(null, null, null, null, null);
     }
 
     public record RefreshRequest(@NotBlank String refreshToken) {}

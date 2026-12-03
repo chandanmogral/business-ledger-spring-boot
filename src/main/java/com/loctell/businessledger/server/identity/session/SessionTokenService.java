@@ -48,9 +48,12 @@ public class SessionTokenService {
         JwtTokenService.AccessTokenIssueResult access = jwtTokenService.issueAccessToken(userId);
         String refreshRaw = TokenHashing.newOpaqueToken();
         UUID familyId = UUID.randomUUID();
-        Instant refreshExp = Instant.now().plus(securityProperties.refreshTokenTtl());
-        refreshSessionRepository.insert(userId, TokenHashing.hashToken(refreshRaw), familyId, refreshExp);
-        return new SessionTokens(access.token(), access.expiresAt(), refreshRaw, refreshExp);
+        Instant now = Instant.now();
+        Instant familyAbsolute = now.plus(securityProperties.refreshFamilyAbsoluteTtl());
+        Instant refreshExp = minInstant(now.plus(securityProperties.refreshTokenTtl()), familyAbsolute);
+        refreshSessionRepository.insert(
+                userId, TokenHashing.hashToken(refreshRaw), familyId, refreshExp, familyAbsolute);
+        return new SessionTokens(access.token(), access.expiresAt(), refreshRaw, refreshExp, familyId);
     }
 
     public SessionTokens rotateRefreshToken(String rawRefreshToken) {
@@ -94,17 +97,25 @@ public class SessionTokenService {
             return RotationLockResult.inactiveUser(session.userId());
         }
         String nextRefreshRaw = TokenHashing.newOpaqueToken();
-        Instant refreshExp = Instant.now().plus(securityProperties.refreshTokenTtl());
-        Instant rotatedAt = Instant.now();
+        Instant now = Instant.now();
+        if (!session.familyAbsoluteExpiresAt().isAfter(now)) {
+            return RotationLockResult.inactiveSession();
+        }
+        Instant refreshExp = minInstant(now.plus(securityProperties.refreshTokenTtl()), session.familyAbsoluteExpiresAt());
+        Instant rotatedAt = now;
         RefreshSessionRow next = refreshSessionRepository.insert(
-                session.userId(), TokenHashing.hashToken(nextRefreshRaw), session.tokenFamilyId(), refreshExp);
+                session.userId(),
+                TokenHashing.hashToken(nextRefreshRaw),
+                session.tokenFamilyId(),
+                refreshExp,
+                session.familyAbsoluteExpiresAt());
         int rotated = refreshSessionRepository.markRotatedIfActive(session.id(), next.id(), rotatedAt);
         if (rotated != 1) {
             return RotationLockResult.unknownToken();
         }
         JwtTokenService.AccessTokenIssueResult access = jwtTokenService.issueAccessToken(session.userId());
         return RotationLockResult.rotated(new SessionTokens(
-                access.token(), access.expiresAt(), nextRefreshRaw, refreshExp));
+                access.token(), access.expiresAt(), nextRefreshRaw, refreshExp, session.tokenFamilyId()));
     }
 
     record RotationLockResult(Kind kind, UUID tokenFamilyId, UUID userId, SessionTokens sessionTokens) {
@@ -148,11 +159,19 @@ public class SessionTokenService {
     }
 
     public record SessionTokens(
-            String accessToken, Instant accessExpiresAt, String refreshToken, Instant refreshExpiresAt) {}
+            String accessToken,
+            Instant accessExpiresAt,
+            String refreshToken,
+            Instant refreshExpiresAt,
+            UUID refreshTokenFamilyId) {}
 
     public static class SessionException extends RuntimeException {
         public SessionException(String message) {
             super(message);
         }
+    }
+
+    private static Instant minInstant(Instant a, Instant b) {
+        return a.isBefore(b) ? a : b;
     }
 }

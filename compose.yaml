@@ -33,7 +33,7 @@ services:
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only}
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Business Ledger (local)}
-      WEBAUTHN_ALLOWED_ORIGINS: ${WEBAUTHN_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+      WEBAUTHN_ALLOWED_ORIGINS: ${WEBAUTHN_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:3000,http://localhost:3000}
       JWT_ISSUER: ${JWT_ISSUER:-business-ledger-local}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-business-ledger-api}
       JWT_SIGNING_KEY_LOCATION: ${JWT_SIGNING_KEY_LOCATION:-file:.local/jwt-dev-combined.pem}
@@ -67,6 +67,17 @@ services:
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
+      SPRING_API_BASE_URL: http://api:8080
+      WEB_ALLOWED_ORIGINS: ${WEB_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000}
+      # Fixed local role password (SPRING_PROFILES_ACTIVE=local); must match Flyway provisioning — not overridable via .env
+      WEB_BFF_DATABASE_URL: postgresql://web_bff_session:local_web_bff_only@db:5432/${POSTGRES_DB:-business_ledger}
+      WEB_BFF_SESSION_ENCRYPTION_KEY_BASE64: ${WEB_BFF_SESSION_ENCRYPTION_KEY_BASE64:-}
+      WEB_BFF_SESSION_ENCRYPTION_KEY_ID: ${WEB_BFF_SESSION_ENCRYPTION_KEY_ID:-local-web-bff}
+      WEB_SESSION_COOKIE_SECURE: ${WEB_SESSION_COOKIE_SECURE:-false}
+      WEB_BFF_LOCAL_LOOPBACK: "true"
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       test:
         [

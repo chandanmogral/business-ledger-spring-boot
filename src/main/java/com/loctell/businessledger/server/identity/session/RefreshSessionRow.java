@@ -10,11 +10,15 @@ public record RefreshSessionRow(
         UUID tokenFamilyId,
         Instant issuedAt,
         Instant expiresAt,
+        Instant familyAbsoluteExpiresAt,
         Instant rotatedAt,
         Instant revokedAt,
         UUID replacedById) {
 
     public boolean isActive() {
-        return revokedAt == null && expiresAt.isAfter(Instant.now());
+        Instant now = Instant.now();
+        return revokedAt == null
+                && expiresAt.isAfter(now)
+                && familyAbsoluteExpiresAt.isAfter(now);
     }
 }

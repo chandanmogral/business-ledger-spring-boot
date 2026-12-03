@@ -30,7 +30,7 @@ class WebAuthnOriginResolverTest {
         SecurityProperties props = new SecurityProperties(
                 new SecurityProperties.WebAuthn("localhost", "test", origins, 300, true),
                 new SecurityProperties.Jwt("iss", "aud", "classpath:jwt-test-key.pem", "kid", 300),
-                new SecurityProperties.Session(3600),
+                new SecurityProperties.Session(3600, 86400),
                 new SecurityProperties.RateLimit(60, 30),
                 new SecurityProperties.Cors(false, List.of()));
         return new WebAuthnOriginResolver(props, env);

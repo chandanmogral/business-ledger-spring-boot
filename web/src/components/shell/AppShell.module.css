@@ -38,6 +38,14 @@
   color: var(--bl-color-muted);
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--bl-space-3);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .phaseBadge {
   font-size: var(--bl-font-size-xs);
   font-weight: var(--bl-font-weight-semibold);

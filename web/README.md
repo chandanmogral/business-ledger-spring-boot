@@ -1,6 +1,6 @@
-# Business Ledger — Web (Phase 1 foundation)
+# Business Ledger — Web (Phase 2 BFF + passkey)
 
-Independent **Next.js** (App Router) + **TypeScript** UI. The Spring API lives at the repository root; this service is a separate Node process and Docker image (future BFF in later phases).
+Independent **Next.js** (App Router) + **TypeScript** UI. The Spring API lives at the repository root; this service is a separate Node process and Docker image with a **server-only BFF** for browser authentication.
 
 ## Toolchain pins
 
@@ -31,7 +31,7 @@ If `registry.npmjs.org` is unreachable, the audit step fails the workflow until 
 | `src/styles/` | Global CSS, design tokens |
 | `scripts/` | Cross-platform tooling (standalone production launcher) |
 
-Phase 1 includes **no** API calls, authentication, passkeys, BFF proxy routes, or financial workflows.
+Phase 2 adds **BFF auth routes** under `/api/bff/*`, passkey sign-in UI, and Postgres-backed session storage. Financial APIs and role-aware navigation are **not** implemented yet (see `docs/web-ui-development-plan.md`).
 
 ## Commands (web only)
 
@@ -50,6 +50,7 @@ npm run audit:ci  # optional locally; required in CI
 npm run dev       # Next dev server → http://localhost:3000
 npm run lint
 npm run typecheck
+npm test
 ```
 
 ### Production-mode verification (host)
@@ -81,12 +82,25 @@ docker compose up --build
 - Web: `http://127.0.0.1:3000` (override host port with `WEB_PORT`)
 - API: `http://127.0.0.1:8080`
 
-The web container runs the standalone `server.js` image entrypoint; it does not connect to PostgreSQL.
+The web container runs the standalone `server.js` image entrypoint and connects to PostgreSQL for **BFF sessions only** (`app.web_bff_session`).
 
 Compose is **local development orchestration only**, not a production HA design.
 
-## Phase 1 scope vs later phases
+## BFF environment (server-only)
 
-**Delivered:** responsive shell, Ledger-aligned design tokens, health endpoint, standalone production image, CI lint/typecheck/build/audit.
+| Variable | Purpose |
+|----------|---------|
+| `SPRING_API_BASE_URL` | Fixed upstream API origin (e.g. `http://api:8080` in Compose) |
+| `WEB_ALLOWED_ORIGINS` | Exact browser origins allowed for CSRF/Origin checks (comma-separated) |
+| `WEB_BFF_DATABASE_URL` | Postgres URL using role `web_bff_session` (schema `web_bff` only) |
+| `WEB_BFF_DB_PASSWORD` | Deployment only — used at Flyway migrate time (V12/V13 once). After V13, keep stable; rotate role + `WEB_BFF_DATABASE_URL` together per [web-phase2-session.md](../docs/web-phase2-session.md). Local Compose: fixed `local_web_bff_only`, not this env var. |
+| `WEB_BFF_SESSION_ENCRYPTION_KEY_BASE64` | 32-byte key, base64 (`openssl rand -base64 32`) |
+| `WEB_SESSION_COOKIE_SECURE` | `true` in production (`__Host-bl_session`); default false locally (`bl_session`) |
 
-**Not yet:** BFF session, passkey login, business scope, ledger data, reports, exports, automated tests (Phase 8 per roadmap).
+Spring must list the same browser origins in `WEBAUTHN_ALLOWED_ORIGINS` for passkey ceremonies. Session policy: [docs/web-phase2-session.md](../docs/web-phase2-session.md).
+
+## Phase 2 scope vs later phases
+
+**Delivered:** BFF passkey sign-in, opaque HttpOnly session cookie, server-held tokens, sign-out, idle/absolute expiry enforcement, shell account bar, Vitest unit tests.
+
+**Not yet:** invitation onboarding UI, business scope, ledger data, reports, browser-level passkey E2E (documented gap in `docs/web-phase2-session.md`).

@@ -16,7 +16,7 @@ class ProductionSecurityValidatorTest {
     return new SecurityProperties(
         new SecurityProperties.WebAuthn("login.example.com", "Business Ledger", origins, 300, true),
         new SecurityProperties.Jwt("iss", "aud", "file:/secure/jwt.pem", "kid1", 900),
-        new SecurityProperties.Session(2_592_000),
+        new SecurityProperties.Session(2_592_000, 86_400),
         new SecurityProperties.RateLimit(60, 30),
         new SecurityProperties.Cors(false, List.of()));
   }
@@ -44,11 +44,29 @@ class ProductionSecurityValidatorTest {
   }
 
   @Test
+  void rejectsDefaultBffDbPasswordOnProductionProfile() {
+    var bootstrap =
+        new LocalOnlyBootstrapProperties(false, "", "", "", "");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("production");
+    var validator =
+        new ProductionSecurityValidator(
+            productionProps(List.of("https://login.example.com")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
+    assertThatThrownBy(validator::validate)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("WEB_BFF_DB_PASSWORD");
+  }
+
+  @Test
   void allowsExactHttpsProductionOrigins() {
     var bootstrap =
         new LocalOnlyBootstrapProperties(false, "", "", "", "");
     var env = new MockEnvironment();
     env.setActiveProfiles("production");
+    env.setProperty("WEB_BFF_DB_PASSWORD", "K7pQm2xN9vBwR4sL8hJcY3dF6gT1uA0e");
     var validator =
         new ProductionSecurityValidator(
             productionProps(List.of("https://login.example.com")),

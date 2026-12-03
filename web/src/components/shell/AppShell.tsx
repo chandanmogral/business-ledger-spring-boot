@@ -5,17 +5,21 @@ import styles from "./AppShell.module.css";
 
 type AppShellProps = {
   children: ReactNode;
+  account?: ReactNode;
 };
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children, account }: AppShellProps) {
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
         <div className={styles.brand}>
           <p className={styles.brandTitle}>Business Ledger</p>
-          <p className={styles.brandSubtitle}>Web foundation preview</p>
+          <p className={styles.brandSubtitle}>Signed-in workspace</p>
         </div>
-        <span className={styles.phaseBadge}>Phase 1 · Shell only</span>
+        <div className={styles.headerActions}>
+          {account}
+          <span className={styles.phaseBadge}>Phase 2 · Session</span>
+        </div>
       </header>
 
       <div className={styles.body}>

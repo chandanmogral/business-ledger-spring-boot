@@ -1,6 +1,8 @@
 spring:
   flyway:
     enabled: true
+    placeholders:
+      web_bff_role_password: test_web_bff_only
   datasource:
     hikari:
       maximum-pool-size: 3
@@ -46,6 +48,7 @@ business-ledger:
       access-token-ttl-seconds: 300
     session:
       refresh-token-ttl-seconds: 3600
+      refresh-family-absolute-ttl-seconds: 86400
     rate-limit:
       auth-max-requests-per-minute: 1000
       auth-max-requests-per-minute-per-ip: 1000

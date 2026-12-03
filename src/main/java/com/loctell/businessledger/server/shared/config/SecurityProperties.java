@@ -32,7 +32,8 @@ public record SecurityProperties(
             @NotBlank String signingKeyId,
             @Positive long accessTokenTtlSeconds) {}
 
-    public record Session(@Positive long refreshTokenTtlSeconds) {}
+    public record Session(
+            @Positive long refreshTokenTtlSeconds, @Positive long refreshFamilyAbsoluteTtlSeconds) {}
 
     public record RateLimit(
             @Positive int authMaxRequestsPerMinute,
@@ -50,5 +51,9 @@ public record SecurityProperties(
 
     public Duration refreshTokenTtl() {
         return Duration.ofSeconds(session.refreshTokenTtlSeconds());
+    }
+
+    public Duration refreshFamilyAbsoluteTtl() {
+        return Duration.ofSeconds(session.refreshFamilyAbsoluteTtlSeconds());
     }
 }

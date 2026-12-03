@@ -25,7 +25,7 @@ class JwtTokenServiceTest {
                         "classpath:jwt-test-key.pem",
                         "test",
                         300),
-                new SecurityProperties.Session(3600),
+                new SecurityProperties.Session(3600, 86400),
                 new SecurityProperties.RateLimit(1000, 1000),
                 new SecurityProperties.Cors(false, List.of()));
         jwtTokenService = new JwtTokenService(properties, new DefaultResourceLoader());

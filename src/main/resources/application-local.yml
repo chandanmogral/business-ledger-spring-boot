@@ -1,5 +1,8 @@
 # Local developer profile — pair with compose.yaml or a local PostgreSQL instance.
 spring:
+  flyway:
+    placeholders:
+      web_bff_role_password: local_web_bff_only
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/business_ledger}
     username: ${DATABASE_USERNAME:business_ledger}
@@ -42,6 +45,7 @@ business-ledger:
       access-token-ttl-seconds: ${JWT_ACCESS_TOKEN_TTL_SECONDS:900}
     session:
       refresh-token-ttl-seconds: ${JWT_REFRESH_TOKEN_TTL_SECONDS:604800}
+      refresh-family-absolute-ttl-seconds: ${JWT_REFRESH_FAMILY_ABSOLUTE_TTL_SECONDS:86400}
     rate-limit:
       auth-max-requests-per-minute: 60
       auth-max-requests-per-minute-per-ip: 30

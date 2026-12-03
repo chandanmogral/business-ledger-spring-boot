@@ -17,18 +17,21 @@ public class RefreshSessionRepository {
         this.jdbc = jdbc;
     }
 
-    public RefreshSessionRow insert(UUID userId, byte[] tokenHash, UUID familyId, Instant expiresAt) {
+    public RefreshSessionRow insert(
+            UUID userId, byte[] tokenHash, UUID familyId, Instant expiresAt, Instant familyAbsoluteExpiresAt) {
         return jdbc.sql(
                         """
-                        INSERT INTO app.refresh_session (user_id, token_hash, token_family_id, expires_at)
-                        VALUES (:userId, :tokenHash, :familyId, :expiresAt)
+                        INSERT INTO app.refresh_session
+                            (user_id, token_hash, token_family_id, expires_at, family_absolute_expires_at)
+                        VALUES (:userId, :tokenHash, :familyId, :expiresAt, :familyAbsoluteExpiresAt)
                         RETURNING id, user_id, token_hash, token_family_id, issued_at, expires_at,
-                                  rotated_at, revoked_at, replaced_by_id
+                                  family_absolute_expires_at, rotated_at, revoked_at, replaced_by_id
                         """)
                 .param("userId", userId)
                 .param("tokenHash", tokenHash)
                 .param("familyId", familyId)
                 .param("expiresAt", Timestamp.from(expiresAt))
+                .param("familyAbsoluteExpiresAt", Timestamp.from(familyAbsoluteExpiresAt))
                 .query(RefreshSessionRowMapper.INSTANCE)
                 .single();
     }
@@ -37,7 +40,7 @@ public class RefreshSessionRepository {
         return jdbc.sql(
                         """
                         SELECT id, user_id, token_hash, token_family_id, issued_at, expires_at,
-                               rotated_at, revoked_at, replaced_by_id
+                               family_absolute_expires_at, rotated_at, revoked_at, replaced_by_id
                         FROM app.refresh_session WHERE token_hash = :tokenHash
                         """)
                 .param("tokenHash", tokenHash)
@@ -49,7 +52,7 @@ public class RefreshSessionRepository {
         return jdbc.sql(
                         """
                         SELECT id, user_id, token_hash, token_family_id, issued_at, expires_at,
-                               rotated_at, revoked_at, replaced_by_id
+                               family_absolute_expires_at, rotated_at, revoked_at, replaced_by_id
                         FROM app.refresh_session
                         WHERE token_hash = :tokenHash
                         FOR UPDATE
@@ -63,11 +66,12 @@ public class RefreshSessionRepository {
         return jdbc.sql(
                         """
                         SELECT id, user_id, token_hash, token_family_id, issued_at, expires_at,
-                               rotated_at, revoked_at, replaced_by_id
+                               family_absolute_expires_at, rotated_at, revoked_at, replaced_by_id
                         FROM app.refresh_session
                         WHERE token_hash = :tokenHash
                           AND revoked_at IS NULL
                           AND expires_at > NOW()
+                          AND family_absolute_expires_at > NOW()
                         """)
                 .param("tokenHash", tokenHash)
                 .query(RefreshSessionRowMapper.INSTANCE)
@@ -83,6 +87,7 @@ public class RefreshSessionRepository {
                           AND rotated_at IS NULL
                           AND revoked_at IS NULL
                           AND expires_at > NOW()
+                          AND family_absolute_expires_at > NOW()
                         """)
                 .param("rotatedAt", Timestamp.from(rotatedAt))
                 .param("replacedById", replacedById)
@@ -97,6 +102,7 @@ public class RefreshSessionRepository {
                         WHERE token_family_id = :familyId
                           AND revoked_at IS NULL
                           AND expires_at > NOW()
+                          AND family_absolute_expires_at > NOW()
                         """)
                 .param("familyId", familyId)
                 .query(Long.class)
@@ -141,6 +147,7 @@ public class RefreshSessionRepository {
                                 WHERE user_id = :userId
                                   AND revoked_at IS NULL
                                   AND expires_at > NOW()
+                                  AND family_absolute_expires_at > NOW()
                                 """)
                         .param("userId", userId)
                         .query(Long.class)

@@ -7,8 +7,8 @@ export default function HomePage() {
       <header className={styles.hero}>
         <h1 className={styles.heroTitle}>Overview</h1>
         <p className={styles.heroLead}>
-          Responsive shell for the browser client. Balances, entries, and reports will load from the
-          Spring API in later phases — nothing is shown here yet.
+          Signed in with a passkey. Balances, entries, and reports will load from the Spring API in
+          later phases — nothing is shown here yet.
         </p>
       </header>
 

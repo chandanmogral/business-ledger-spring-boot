@@ -1,0 +1,82 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo } from "react";
+import { getCsrfToken, rememberCsrfToken, signOut } from "@/lib/client/session-client";
+import styles from "./SessionAccountBar.module.css";
+
+type SessionAccountBarProps = {
+  displayName: string;
+  loginEmail: string;
+  idleExpiresAt: string;
+  absoluteExpiresAt: string;
+};
+
+export function SessionAccountBar(props: SessionAccountBarProps) {
+  const router = useRouter();
+  const idleLabel = useMemo(() => formatTimeRemaining(props.idleExpiresAt), [props.idleExpiresAt]);
+
+  const pingActivity = useCallback(() => {
+    const csrf = getCsrfToken();
+    if (!csrf) {
+      return;
+    }
+    void fetch("/api/bff/session/activity", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrf },
+    });
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      if (getCsrfToken()) {
+        return;
+      }
+      const res = await fetch("/api/bff/session/csrf", { credentials: "same-origin" });
+      if (res.ok) {
+        const body = (await res.json()) as { csrfToken: string };
+        rememberCsrfToken(body.csrfToken);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    const onVisibleActivity = () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      pingActivity();
+    };
+    window.addEventListener("pointerdown", onVisibleActivity);
+    window.addEventListener("keydown", onVisibleActivity);
+    return () => {
+      window.removeEventListener("pointerdown", onVisibleActivity);
+      window.removeEventListener("keydown", onVisibleActivity);
+    };
+  }, [pingActivity]);
+
+  return (
+    <div className={styles.bar} aria-label="Account">
+      <div className={styles.identity}>
+        <span className={styles.name}>{props.displayName}</span>
+        <span className={styles.email}>{props.loginEmail}</span>
+      </div>
+      <span className={styles.timer} title={`Absolute limit ${props.absoluteExpiresAt}`}>
+        Idle ~{idleLabel}
+      </span>
+      <button type="button" className={styles.signOut} onClick={() => void signOut(router)}>
+        Sign out
+      </button>
+    </div>
+  );
+}
+
+function formatTimeRemaining(iso: string): string {
+  const ms = Date.parse(iso) - Date.now();
+  if (Number.isNaN(ms) || ms <= 0) {
+    return "0m";
+  }
+  const minutes = Math.ceil(ms / 60_000);
+  return `${minutes}m`;
+}
