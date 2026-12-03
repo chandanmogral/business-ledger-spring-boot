@@ -1,10 +1,5 @@
-import { PhasePlaceholder } from "@/components/shell/PhasePlaceholder";
+import { OverviewWorkspace } from "@/components/financial/OverviewWorkspace";
 
 export default function OverviewPage() {
-  return (
-    <PhasePlaceholder
-      title="Overview"
-      detail="Balances, summaries, and recent activity will appear in Phase 4 once ledger read APIs are wired to the UI."
-    />
-  );
+  return <OverviewWorkspace />;
 }

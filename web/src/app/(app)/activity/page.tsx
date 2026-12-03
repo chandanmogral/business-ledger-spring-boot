@@ -1,10 +1,10 @@
-import { PhasePlaceholder } from "@/components/shell/PhasePlaceholder";
+import { Suspense } from "react";
+import { ActivityWorkspace } from "@/components/financial/ActivityWorkspace";
 
 export default function ActivityPage() {
   return (
-    <PhasePlaceholder
-      title="Activity & reports"
-      detail="History, search, and reports are planned for Phase 4. Selection filters results; it never grants access."
-    />
+    <Suspense fallback={null}>
+      <ActivityWorkspace />
+    </Suspense>
   );
 }

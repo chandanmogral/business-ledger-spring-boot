@@ -31,9 +31,10 @@ public class ReportController {
     }
 
     @GetMapping(path = "/overview", produces = MediaType.APPLICATION_JSON_VALUE)
-    public OverviewResponse overview(@PathVariable UUID organizationId) {
+    public OverviewResponse overview(
+            @PathVariable UUID organizationId, @RequestParam(required = false) List<UUID> businessId) {
         OverviewReport report =
-                reportService.overview(currentUserProvider.requireUserId(), organizationId);
+                reportService.overview(currentUserProvider.requireUserId(), organizationId, businessId);
         return OverviewResponse.from(report);
     }
 
@@ -54,10 +55,11 @@ public class ReportController {
     public ActivityResponse organizationActivity(
             @PathVariable UUID organizationId,
             @RequestParam LocalDate fromDate,
-            @RequestParam LocalDate toDate) {
+            @RequestParam LocalDate toDate,
+            @RequestParam(required = false) List<UUID> businessId) {
         ActivitySummary summary =
                 reportService.organizationActivity(
-                        currentUserProvider.requireUserId(), organizationId, fromDate, toDate);
+                        currentUserProvider.requireUserId(), organizationId, fromDate, toDate, businessId);
         return ActivityResponse.from(fromDate, toDate, summary);
     }
 
@@ -73,6 +75,7 @@ public class ReportController {
             @RequestParam(required = false) LocalDate fromDate,
             @RequestParam(required = false) LocalDate toDate,
             @RequestParam(required = false) UUID ledgerId,
+            @RequestParam(required = false) List<UUID> businessId,
             @RequestParam(required = false) String entryEvent,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
@@ -84,6 +87,7 @@ public class ReportController {
                         fromDate,
                         toDate,
                         ledgerId,
+                        businessId,
                         entryEvent,
                         q,
                         page,
@@ -98,9 +102,9 @@ public class ReportController {
         }
     }
 
-    public record LedgerBalanceResponse(UUID ledgerId, String displayName, long balancePaise) {
+    public record LedgerBalanceResponse(UUID ledgerId, String displayName, UUID businessId, long balancePaise) {
         static LedgerBalanceResponse from(LedgerBalanceRow row) {
-            return new LedgerBalanceResponse(row.ledgerId(), row.displayName(), row.balancePaise());
+            return new LedgerBalanceResponse(row.ledgerId(), row.displayName(), row.businessId(), row.balancePaise());
         }
     }
 

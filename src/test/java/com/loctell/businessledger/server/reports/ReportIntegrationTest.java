@@ -8,6 +8,7 @@ import com.loctell.businessledger.server.ledgers.LedgerJournalService;
 import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
 import com.loctell.businessledger.server.ledgers.domain.LedgerAccountRole;
 import com.loctell.businessledger.server.ledgers.domain.LedgerDirection;
+import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.organizations.domain.MembershipStatus;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
 import com.loctell.businessledger.server.organizations.domain.OrganizationStatus;
@@ -22,10 +23,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("integration")
 @SpringBootTest
@@ -42,6 +45,7 @@ class ReportIntegrationTest extends PostgresIntegrationSupport {
     UUID orgId;
     UUID admin;
     UUID ledgerId;
+    UUID secondLedgerId;
 
     @BeforeEach
     void seed() {
@@ -123,6 +127,37 @@ class ReportIntegrationTest extends PostgresIntegrationSupport {
                                         LedgerAccountRole.CLEARING.name(),
                                         clearing))
                         .id();
+        secondLedgerId =
+                ledgerJournalService
+                        .createLedger(
+                                admin,
+                                orgId,
+                                "AR Ledger Two",
+                                "Biz2",
+                                LedgerDirection.RECEIVABLE,
+                                bank,
+                                Map.of(
+                                        LedgerAccountRole.PRIMARY.name(),
+                                        ar,
+                                        LedgerAccountRole.SALES.name(),
+                                        sales,
+                                        LedgerAccountRole.OPENING_BALANCE.name(),
+                                        opening,
+                                        LedgerAccountRole.CLEARING.name(),
+                                        clearing))
+                        .id();
+    }
+
+    @Test
+    void overviewExposesBusinessIdAndBusinessScopeFilter() {
+        var ledger = ledgerJournalService.getLedger(admin, orgId, ledgerId).ledger();
+        assertThat(ledger.businessId()).isNotNull();
+        var overview = reportService.overview(admin, orgId, null);
+        assertThat(overview.ledgers().get(0).businessId()).isEqualTo(ledger.businessId());
+        var scoped = reportService.overview(admin, orgId, List.of(ledger.businessId()));
+        assertThat(scoped.ledgers()).hasSize(1);
+        assertThatThrownBy(() -> reportService.overview(admin, orgId, List.of(UUID.randomUUID())))
+                .isInstanceOf(AuthorizationService.AuthorizationException.class);
     }
 
     @Test
@@ -130,10 +165,34 @@ class ReportIntegrationTest extends PostgresIntegrationSupport {
         LocalDate d = LocalDate.of(2025, 7, 10);
         ledgerJournalService.postEvent(
                 admin, orgId, ledgerId, EntryEventType.INVOICE, 20_000L, d, "Inv", null, "rpt-" + UUID.randomUUID());
-        var overview = reportService.overview(admin, orgId);
+        var overview = reportService.overview(admin, orgId, null);
         assertThat(overview.totalBalancePaise()).isEqualTo(20_000L);
-        assertThat(overview.ledgers()).hasSize(1);
-        assertThat(overview.ledgers().get(0).balancePaise()).isEqualTo(20_000L);
+        assertThat(overview.ledgers()).hasSize(2);
+        assertThat(
+                        overview.ledgers().stream()
+                                .filter(row -> row.ledgerId().equals(ledgerId))
+                                .findFirst()
+                                .orElseThrow()
+                                .balancePaise())
+                .isEqualTo(20_000L);
+    }
+
+    @Test
+    void organizationActivityHonorsBusinessScope() {
+        LocalDate d = LocalDate.of(2025, 7, 20);
+        ledgerJournalService.postEvent(
+                admin, orgId, ledgerId, EntryEventType.INVOICE, 10_000L, d, "A", null, "oa1-" + UUID.randomUUID());
+        ledgerJournalService.postEvent(
+                admin, orgId, secondLedgerId, EntryEventType.INVOICE, 20_000L, d, "B", null, "oa2-" + UUID.randomUUID());
+        var all = reportService.organizationActivity(admin, orgId, d, d, null);
+        assertThat(all.entryCount()).isEqualTo(2);
+        UUID scopedBusiness =
+                ledgerJournalService.getLedger(admin, orgId, ledgerId).ledger().businessId();
+        var scoped = reportService.organizationActivity(admin, orgId, d, d, List.of(scopedBusiness));
+        assertThat(scoped.entryCount()).isEqualTo(1);
+        assertThat(scoped.netPrimaryPaiseMovement()).isEqualTo(10_000L);
+        assertThatThrownBy(() -> reportService.organizationActivity(admin, orgId, d, d, List.of(UUID.randomUUID())))
+                .isInstanceOf(AuthorizationService.AuthorizationException.class);
     }
 
     @Test

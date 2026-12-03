@@ -9,7 +9,7 @@ paths:
   /api/v1/organizations/{organizationId}/ledgers:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List ledgers visible to caller (with balancePaise)
+      summary: List ledgers visible to caller (with balancePaise and businessId)
     post:
       security: [{ bearerAuth: [] }]
       summary: Create ledger and role→account mappings (org admin)

@@ -198,12 +198,18 @@ public class LedgerJournalController {
             UUID id,
             String displayName,
             String businessLabel,
+            UUID businessId,
             LedgerDirection direction,
             long balancePaise) {
         static LedgerSummaryResponse from(LedgerDetail detail) {
             LedgerRow l = detail.ledger();
             return new LedgerSummaryResponse(
-                    l.id(), l.displayName(), l.businessLabel(), l.direction(), detail.balancePaise());
+                    l.id(),
+                    l.displayName(),
+                    l.businessLabel(),
+                    l.businessId(),
+                    l.direction(),
+                    detail.balancePaise());
         }
     }
 

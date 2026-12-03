@@ -93,7 +93,7 @@ public class ReportExportProcessor {
             rowCount =
                     switch (row.reportType()) {
                         case OVERVIEW -> {
-                            var report = reportService.overview(row.requestedByUserId(), row.organizationId());
+                            var report = reportService.overview(row.requestedByUserId(), row.organizationId(), null);
                             yield ReportCsvRenderer.renderOverview(out, report);
                         }
                         case LEDGER_ACTIVITY -> {
@@ -113,7 +113,8 @@ public class ReportExportProcessor {
                                             row.requestedByUserId(),
                                             row.organizationId(),
                                             params.fromDate(),
-                                            params.toDate());
+                                            params.toDate(),
+                                            null);
                             yield ReportCsvRenderer.renderActivity(out, params.fromDate(), params.toDate(), summary);
                         }
                         case ENTRY_SEARCH -> {

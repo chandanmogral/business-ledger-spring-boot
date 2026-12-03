@@ -121,7 +121,7 @@ class ReportPerformanceLoadIntegrationTest extends PostgresIntegrationSupport {
     @Test
     void reportQueriesAtThousandEntryVolume() {
         long t0 = System.nanoTime();
-        var overview = reportService.overview(admin, orgId);
+        var overview = reportService.overview(admin, orgId, null);
         long overviewMs = (System.nanoTime() - t0) / 1_000_000;
         assertThat(overview.ledgers()).isNotEmpty();
 
@@ -129,7 +129,7 @@ class ReportPerformanceLoadIntegrationTest extends PostgresIntegrationSupport {
         int pageSize = 25;
         t0 = System.nanoTime();
         var search =
-                reportService.searchEntries(admin, orgId, from, to, null, null, "L-", 0, pageSize);
+                reportService.searchEntries(admin, orgId, from, to, null, null, null, "L-", 0, pageSize);
         long searchMs = (System.nanoTime() - t0) / 1_000_000;
         assertThat(search.totalCount()).isGreaterThanOrEqualTo(ENTRY_COUNT);
 

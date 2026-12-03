@@ -28,6 +28,11 @@ paths:
     get:
       security: [{ bearerAuth: [] }]
       summary: Visible ledger balances and org total (paise)
+      parameters:
+        - in: query
+          name: businessId
+          schema: { type: string, format: uuid }
+          description: Repeatable; narrows ledgers included in totals (authorization-checked)
   /api/v1/organizations/{organizationId}/reports/date-semantics:
     get:
       security: [{ bearerAuth: [] }]
@@ -46,6 +51,10 @@ paths:
         - in: query
           name: ledgerId
           schema: { type: string, format: uuid }
+        - in: query
+          name: businessId
+          schema: { type: string, format: uuid }
+          description: Repeatable; narrows visible ledgers for search pagination
         - in: query
           name: entryEvent
           schema: { type: string }
@@ -71,6 +80,10 @@ paths:
           name: toDate
           required: true
           schema: { type: string, format: date }
+        - in: query
+          name: businessId
+          schema: { type: string, format: uuid }
+          description: Repeatable; narrows ledgers included (authorization-checked)
   /api/v1/organizations/{organizationId}/reports/ledgers/{ledgerId}/activity:
     get:
       security: [{ bearerAuth: [] }]

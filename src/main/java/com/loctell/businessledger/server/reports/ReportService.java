@@ -18,7 +18,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -49,7 +51,7 @@ public class ReportService {
         this.ledgerRepository = ledgerRepository;
     }
 
-    public record LedgerBalanceRow(UUID ledgerId, String displayName, long balancePaise) {}
+    public record LedgerBalanceRow(UUID ledgerId, String displayName, UUID businessId, long balancePaise) {}
 
     public record OverviewReport(List<LedgerBalanceRow> ledgers, long totalBalancePaise) {}
 
@@ -95,16 +97,20 @@ public class ReportService {
                 "Report filters use journal entry_date (calendar date). posted_at is not converted; org timezone is for client boundary context.");
     }
 
-    public OverviewReport overview(UUID callerId, UUID organizationId) {
+    public OverviewReport overview(UUID callerId, UUID organizationId, List<UUID> businessIds) {
         authorizationService.requireActiveMembership(callerId, organizationId);
-        List<LedgerDetail> ledgers = ledgerJournalService.listLedgers(callerId, organizationId);
+        List<LedgerDetail> ledgers =
+                filterLedgersByBusinessScope(
+                        ledgerJournalService.listLedgers(callerId, organizationId), callerId, organizationId, businessIds);
         List<LedgerBalanceRow> rows = new ArrayList<>();
-        long total = 0L;
+        List<Long> balances = new ArrayList<>();
         for (LedgerDetail detail : ledgers) {
             LedgerRow l = detail.ledger();
-            rows.add(new LedgerBalanceRow(l.id(), l.displayName(), detail.balancePaise()));
-            total += detail.balancePaise();
+            long balance = detail.balancePaise();
+            rows.add(new LedgerBalanceRow(l.id(), l.displayName(), l.businessId(), balance));
+            balances.add(balance);
         }
+        long total = ReportPaiseMath.sumExact(balances, "Overview total balance");
         return new OverviewReport(rows, total);
     }
 
@@ -140,7 +146,7 @@ public class ReportService {
     }
 
     public ActivitySummary organizationActivity(
-            UUID callerId, UUID organizationId, LocalDate fromDate, LocalDate toDate) {
+            UUID callerId, UUID organizationId, LocalDate fromDate, LocalDate toDate, List<UUID> businessIds) {
         authorizationService.requireActiveMembership(callerId, organizationId);
         boolean orgAdmin =
                 membershipRepository
@@ -151,7 +157,9 @@ public class ReportService {
             throw AuthorizationService.AuthorizationException.forbidden();
         }
         validateDateRange(fromDate, toDate);
-        List<LedgerDetail> ledgers = ledgerJournalService.listLedgers(callerId, organizationId);
+        List<LedgerDetail> ledgers =
+                filterLedgersByBusinessScope(
+                        ledgerJournalService.listLedgers(callerId, organizationId), callerId, organizationId, businessIds);
         long movement = 0L;
         int count = 0;
         for (LedgerDetail detail : ledgers) {
@@ -168,9 +176,10 @@ public class ReportService {
                                     == com.loctell.businessledger.server.ledgers.domain.LedgerDirection.RECEIVABLE
                             ? JournalEntryRepository.LedgerDirectionSign.RECEIVABLE
                             : JournalEntryRepository.LedgerDirectionSign.PAYABLE;
-            movement +=
+            long ledgerMovement =
                     journalEntryRepository.netPaiseOnPrimaryAccountInRange(
                             organizationId, primary, ledgerId, sign, fromDate, toDate, null);
+            movement = ReportPaiseMath.addExact(movement, ledgerMovement, "Organization activity net movement");
             count +=
                     journalEntryRepository.countPostedByLedgerInRange(
                             organizationId, ledgerId, fromDate, toDate, null);
@@ -184,6 +193,7 @@ public class ReportService {
             LocalDate fromDate,
             LocalDate toDate,
             UUID ledgerId,
+            List<UUID> businessIds,
             String entryEvent,
             String textQuery,
             int page,
@@ -209,7 +219,12 @@ public class ReportService {
                         .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
                         .orElse(false);
         List<UUID> visibleLedgerIds =
-                ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
+                restrictVisibleLedgersToBusinessScope(
+                        ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin),
+                        callerId,
+                        organizationId,
+                        businessIds)
+                        .stream()
                         .map(LedgerRow::id)
                         .toList();
         if (ledgerId != null && !visibleLedgerIds.contains(ledgerId)) {
@@ -390,6 +405,36 @@ public class ReportService {
             return EntryEventType.valueOf(entryEvent.trim()).name();
         } catch (IllegalArgumentException e) {
             throw LedgerValidationException.badRequest("Unknown entryEvent filter");
+        }
+    }
+
+    private List<LedgerDetail> filterLedgersByBusinessScope(
+            List<LedgerDetail> ledgers, UUID callerId, UUID organizationId, List<UUID> businessIds) {
+        if (businessIds == null || businessIds.isEmpty()) {
+            return ledgers;
+        }
+        requireBusinessScopeRead(callerId, organizationId, businessIds);
+        Set<UUID> allowed = new HashSet<>(businessIds);
+        return ledgers.stream()
+                .filter(d -> d.ledger().businessId() != null && allowed.contains(d.ledger().businessId()))
+                .toList();
+    }
+
+    private List<LedgerRow> restrictVisibleLedgersToBusinessScope(
+            List<LedgerRow> visible, UUID callerId, UUID organizationId, List<UUID> businessIds) {
+        if (businessIds == null || businessIds.isEmpty()) {
+            return visible;
+        }
+        requireBusinessScopeRead(callerId, organizationId, businessIds);
+        Set<UUID> allowed = new HashSet<>(businessIds);
+        return visible.stream()
+                .filter(l -> l.businessId() != null && allowed.contains(l.businessId()))
+                .toList();
+    }
+
+    private void requireBusinessScopeRead(UUID callerId, UUID organizationId, List<UUID> businessIds) {
+        for (UUID businessId : businessIds) {
+            authorizationService.requireBusinessRead(callerId, organizationId, businessId);
         }
     }
 }

@@ -94,7 +94,7 @@ class ReportExportArtifactConcurrencyIntegrationTest extends PostgresIntegration
         UUID tokenB = workerB.processingClaimToken();
         Instant claimB = workerB.processingClaimedAt();
         try (var out = storage.openTempWriteStream(orgId, job.id(), tokenB, "csv")) {
-            var report = reportService.overview(admin, orgId);
+            var report = reportService.overview(admin, orgId, null);
             ReportCsvRenderer.renderOverview(out, report);
         }
         storage.publishTempArtifact(orgId, job.id(), tokenB, "csv");

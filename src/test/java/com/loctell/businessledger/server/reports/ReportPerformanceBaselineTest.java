@@ -113,7 +113,7 @@ class ReportPerformanceBaselineTest extends PostgresIntegrationSupport {
         int pageSize = 50;
         long started = System.nanoTime();
         var search =
-                reportService.searchEntries(admin, orgId, from, to, ledgerId, null, "REF-", 0, pageSize);
+                reportService.searchEntries(admin, orgId, from, to, ledgerId, null, null, "REF-", 0, pageSize);
         long searchMs = (System.nanoTime() - started) / 1_000_000;
         assertThat(search.totalCount()).isGreaterThan(50);
         List<String> planLines =

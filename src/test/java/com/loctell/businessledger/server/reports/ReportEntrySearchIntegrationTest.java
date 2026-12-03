@@ -94,7 +94,16 @@ class ReportEntrySearchIntegrationTest extends PostgresIntegrationSupport {
     void textAndDateFiltersIncludeReversalsWhenPresent() {
         var page =
                 reportService.searchEntries(
-                        admin, orgId, LocalDate.of(2025, 8, 1), LocalDate.of(2025, 8, 31), null, null, "INV-007", 0, 10);
+                        admin,
+                        orgId,
+                        LocalDate.of(2025, 8, 1),
+                        LocalDate.of(2025, 8, 31),
+                        null,
+                        null,
+                        null,
+                        "INV-007",
+                        0,
+                        10);
         assertThat(page.totalCount()).isEqualTo(1);
         assertThat(page.entries().get(0).reference()).isEqualTo("INV-007");
     }
@@ -105,7 +114,7 @@ class ReportEntrySearchIntegrationTest extends PostgresIntegrationSupport {
         assertThatThrownBy(
                         () ->
                                 reportService.searchEntries(
-                                        viewer, orgId, null, null, other, null, "INV", 0, 10))
+                                        viewer, orgId, null, null, other, null, null, "INV", 0, 10))
                 .isInstanceOf(AuthorizationService.AuthorizationException.class);
     }
 
