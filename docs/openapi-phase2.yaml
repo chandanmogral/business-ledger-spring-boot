@@ -170,6 +170,36 @@ paths:
           description: User profile (no tokens or suspended orgs)
         "401":
           description: Unauthorized
+  /api/v1/access-context:
+    get:
+      security:
+        - bearerAuth: []
+      summary: UI access context (organizations, businesses, capabilities)
+      responses:
+        "200":
+          description: Scoped businesses and navigation capabilities
+        "401":
+          description: Unauthorized
+  /api/v1/organizations/{organizationId}/businesses:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Businesses visible to the caller in the organization
+      responses:
+        "200":
+          description: Assigned or org-admin-visible businesses
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/businesses/{businessId}:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Business details when the caller may read it
+      responses:
+        "200":
+          description: Business metadata
+        "403":
+          description: Forbidden
 components:
   securitySchemes:
     bearerAuth:

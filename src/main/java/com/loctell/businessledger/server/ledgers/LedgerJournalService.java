@@ -178,7 +178,7 @@ public class LedgerJournalService {
             String description,
             String reference,
             String idempotencyKey) {
-        authorizationService.requireLedgerManage(callerId, organizationId, ledgerId);
+        authorizationService.requireLedgerPost(callerId, organizationId, ledgerId);
         LedgerRow ledger =
                 ledgerRepository
                         .findByOrganizationAndId(organizationId, ledgerId)

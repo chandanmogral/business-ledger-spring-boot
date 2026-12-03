@@ -111,3 +111,63 @@ export function springMe(accessToken: string): Promise<SpringMeResponse> {
     accessToken,
   });
 }
+
+export type SpringAccessContextResponse = {
+  userId: string;
+  organizations: Array<{
+    organizationId: string;
+    name: string;
+    slug: string;
+    orgRole: string;
+    /** Org-wide presentation capabilities (ORG_ADMIN only). */
+    organizationCapabilities?: string[];
+    /** Deprecated union field; prefer organizationCapabilities and per-business capabilities. */
+    capabilities: string[];
+    businesses: Array<{
+      businessId: string;
+      name: string;
+      status: string;
+      businessRole: string | null;
+      capabilities?: string[];
+    }>;
+  }>;
+};
+
+export function springAccessContext(accessToken: string): Promise<SpringAccessContextResponse> {
+  return springFetch<SpringAccessContextResponse>("/api/v1/access-context", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export function springInvitationOnboardOptions(
+  browserOrigin: string,
+  invitationToken: string,
+  label?: string,
+): Promise<{ challengeId: string; publicKey: Record<string, unknown> }> {
+  return springFetch("/api/v1/auth/invitation/onboard/register/options", {
+    method: "POST",
+    browserOrigin,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Invitation-Token": invitationToken,
+    },
+    body: JSON.stringify(label ? { label } : {}),
+  });
+}
+
+export function springInvitationOnboardVerify(
+  browserOrigin: string,
+  invitationToken: string,
+  body: { challengeId: string; attestation: unknown },
+): Promise<SpringTokenResponse> {
+  return springFetch<SpringTokenResponse>("/api/v1/auth/invitation/onboard/register/verify", {
+    method: "POST",
+    browserOrigin,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Invitation-Token": invitationToken,
+    },
+    body: JSON.stringify(body),
+  });
+}

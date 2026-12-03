@@ -1,0 +1,23 @@
+.card {
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-lg);
+  padding: var(--bl-space-6);
+  background: var(--bl-color-surface);
+}
+
+.title {
+  margin: 0 0 var(--bl-space-2);
+  font-size: var(--bl-font-size-2xl);
+  color: var(--bl-color-navy);
+}
+
+.detail {
+  margin: 0 0 var(--bl-space-4);
+  color: var(--bl-color-text);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--bl-font-size-sm);
+  color: var(--bl-color-muted);
+}

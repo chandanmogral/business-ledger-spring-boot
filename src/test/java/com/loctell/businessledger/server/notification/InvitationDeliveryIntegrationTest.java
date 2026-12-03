@@ -141,7 +141,14 @@ class InvitationDeliveryIntegrationTest extends PostgresIntegrationSupport {
   }
 
   private static String extractToken(String url) {
-    return URLDecoder.decode(
-        UriComponentsBuilder.fromUriString(url).build().getQueryParams().getFirst("t"), StandardCharsets.UTF_8);
+    var components = UriComponentsBuilder.fromUriString(url).build();
+    String raw = components.getQueryParams().getFirst("t");
+    if (raw == null && components.getFragment() != null) {
+      raw = UriComponentsBuilder.fromUriString("http://local/?" + components.getFragment())
+              .build()
+              .getQueryParams()
+              .getFirst("t");
+    }
+    return URLDecoder.decode(raw, StandardCharsets.UTF_8);
   }
 }

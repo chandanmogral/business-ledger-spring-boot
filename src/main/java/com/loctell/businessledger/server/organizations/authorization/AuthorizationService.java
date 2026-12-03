@@ -1,5 +1,8 @@
 package com.loctell.businessledger.server.organizations.authorization;
 
+import com.loctell.businessledger.server.business.authorization.BusinessCapabilityMatrix;
+import com.loctell.businessledger.server.business.persistence.BusinessRepository;
+import com.loctell.businessledger.server.business.persistence.BusinessUserAssignmentRepository;
 import com.loctell.businessledger.server.identity.domain.UserStatus;
 import com.loctell.businessledger.server.identity.persistence.AppUserRepository;
 import com.loctell.businessledger.server.ledgers.domain.LedgerAccessLevel;
@@ -20,18 +23,24 @@ public class AuthorizationService {
     private final PlatformAdminGrantRepository platformAdminGrantRepository;
     private final LedgerRepository ledgerRepository;
     private final LedgerAccessGrantRepository ledgerAccessGrantRepository;
+    private final BusinessRepository businessRepository;
+    private final BusinessUserAssignmentRepository businessUserAssignmentRepository;
 
     public AuthorizationService(
             AppUserRepository appUserRepository,
             OrganizationMembershipRepository membershipRepository,
             PlatformAdminGrantRepository platformAdminGrantRepository,
             LedgerRepository ledgerRepository,
-            LedgerAccessGrantRepository ledgerAccessGrantRepository) {
+            LedgerAccessGrantRepository ledgerAccessGrantRepository,
+            BusinessRepository businessRepository,
+            BusinessUserAssignmentRepository businessUserAssignmentRepository) {
         this.appUserRepository = appUserRepository;
         this.membershipRepository = membershipRepository;
         this.platformAdminGrantRepository = platformAdminGrantRepository;
         this.ledgerRepository = ledgerRepository;
         this.ledgerAccessGrantRepository = ledgerAccessGrantRepository;
+        this.businessRepository = businessRepository;
+        this.businessUserAssignmentRepository = businessUserAssignmentRepository;
     }
 
     public void requireActiveUser(UUID userId) {
@@ -67,33 +76,87 @@ public class AuthorizationService {
 
     public void requireLedgerRead(UUID userId, UUID organizationId, UUID ledgerId) {
         requireActiveUser(userId);
-        ensureLedgerInOrganization(organizationId, ledgerId);
+        var ledger = ensureLedgerInOrganization(organizationId, ledgerId);
         var membership = membershipRepository
                 .findActiveMembership(organizationId, userId)
                 .orElseThrow(AuthorizationException::forbidden);
         if (membership.orgRole() == OrgRole.ORG_ADMIN) {
             return;
         }
-        ledgerAccessGrantRepository
-                .findActiveGrant(organizationId, userId, ledgerId)
+        if (ledgerAccessGrantRepository.findActiveGrant(organizationId, userId, ledgerId).isPresent()) {
+            return;
+        }
+        if (businessRoleGrantsLedgerRead(organizationId, userId, ledger)) {
+            return;
+        }
+        throw AuthorizationException.forbidden();
+    }
+
+    public void requireLedgerPost(UUID userId, UUID organizationId, UUID ledgerId) {
+        requireActiveUser(userId);
+        var ledger = ensureLedgerInOrganization(organizationId, ledgerId);
+        var membership = membershipRepository
+                .findActiveMembership(organizationId, userId)
                 .orElseThrow(AuthorizationException::forbidden);
+        if (membership.orgRole() == OrgRole.ORG_ADMIN) {
+            return;
+        }
+        var grant = ledgerAccessGrantRepository.findActiveGrant(organizationId, userId, ledgerId);
+        if (grant.isPresent()) {
+            if (grant.get() == LedgerAccessLevel.VIEWER) {
+                throw AuthorizationException.forbidden();
+            }
+            return;
+        }
+        if (businessRoleGrantsLedgerPost(organizationId, userId, ledger)) {
+            return;
+        }
+        throw AuthorizationException.forbidden();
     }
 
     public void requireLedgerManage(UUID userId, UUID organizationId, UUID ledgerId) {
         requireActiveUser(userId);
-        ensureLedgerInOrganization(organizationId, ledgerId);
+        var ledger = ensureLedgerInOrganization(organizationId, ledgerId);
         var membership = membershipRepository
                 .findActiveMembership(organizationId, userId)
                 .orElseThrow(AuthorizationException::forbidden);
         if (membership.orgRole() == OrgRole.ORG_ADMIN) {
             return;
         }
-        LedgerAccessLevel level = ledgerAccessGrantRepository
-                .findActiveGrant(organizationId, userId, ledgerId)
+        var grant = ledgerAccessGrantRepository.findActiveGrant(organizationId, userId, ledgerId);
+        if (grant.isPresent()) {
+            if (grant.get() != LedgerAccessLevel.MANAGER) {
+                throw AuthorizationException.forbidden();
+            }
+            return;
+        }
+        if (businessRoleGrantsLedgerManage(organizationId, userId, ledger)) {
+            return;
+        }
+        throw AuthorizationException.forbidden();
+    }
+
+    public void requireBusinessRead(UUID userId, UUID organizationId, UUID businessId) {
+        requireActiveUser(userId);
+        membershipRepository
+                .findActiveMembership(organizationId, userId)
                 .orElseThrow(AuthorizationException::forbidden);
-        if (level != LedgerAccessLevel.MANAGER) {
+        var business = businessRepository
+                .findByOrganizationAndId(organizationId, businessId)
+                .orElseThrow(AuthorizationException::forbidden);
+        if (business.status() != com.loctell.businessledger.server.business.domain.BusinessStatus.ACTIVE) {
             throw AuthorizationException.forbidden();
         }
+        var membership = membershipRepository
+                .findActiveMembership(organizationId, userId)
+                .orElseThrow(AuthorizationException::forbidden);
+        if (membership.orgRole() == OrgRole.ORG_ADMIN) {
+            return;
+        }
+        businessUserAssignmentRepository
+                .findActiveRole(organizationId, userId, businessId)
+                .filter(BusinessCapabilityMatrix.rolesGrantingLedgerRead()::contains)
+                .orElseThrow(AuthorizationException::forbidden);
     }
 
     public boolean hasLedgerFinancialAccess(UUID userId, UUID organizationId, UUID ledgerId) {
@@ -109,13 +172,44 @@ public class AuthorizationService {
         return platformAdminGrantRepository.isActivePlatformAdmin(userId);
     }
 
-    private void ensureLedgerInOrganization(UUID organizationId, UUID ledgerId) {
+    private LedgerRepository.LedgerRow ensureLedgerInOrganization(UUID organizationId, UUID ledgerId) {
         var ledger = ledgerRepository
                 .findByOrganizationAndId(organizationId, ledgerId)
                 .orElseThrow(AuthorizationException::forbidden);
         if (!"ACTIVE".equals(ledger.status())) {
             throw AuthorizationException.forbidden();
         }
+        return ledger;
+    }
+
+    private boolean businessRoleGrantsLedgerRead(UUID organizationId, UUID userId, LedgerRepository.LedgerRow ledger) {
+        if (ledger.businessId() == null) {
+            return false;
+        }
+        return businessUserAssignmentRepository
+                .findActiveRole(organizationId, userId, ledger.businessId())
+                .filter(BusinessCapabilityMatrix.rolesGrantingLedgerRead()::contains)
+                .isPresent();
+    }
+
+    private boolean businessRoleGrantsLedgerPost(UUID organizationId, UUID userId, LedgerRepository.LedgerRow ledger) {
+        if (ledger.businessId() == null) {
+            return false;
+        }
+        return businessUserAssignmentRepository
+                .findActiveRole(organizationId, userId, ledger.businessId())
+                .filter(BusinessCapabilityMatrix.rolesGrantingLedgerPost()::contains)
+                .isPresent();
+    }
+
+    private boolean businessRoleGrantsLedgerManage(UUID organizationId, UUID userId, LedgerRepository.LedgerRow ledger) {
+        if (ledger.businessId() == null) {
+            return false;
+        }
+        return businessUserAssignmentRepository
+                .findActiveRole(organizationId, userId, ledger.businessId())
+                .filter(BusinessCapabilityMatrix.rolesGrantingLedgerManage()::contains)
+                .isPresent();
     }
 
     public static class AuthorizationException extends RuntimeException {

@@ -144,3 +144,7 @@ export async function tryAcquireRefreshLock(id: string, until: Date): Promise<bo
 export async function releaseRefreshLock(id: string): Promise<void> {
   await getDbPool().query(`UPDATE web_bff.session SET refresh_locked_until = NULL WHERE id = $1`, [id]);
 }
+
+export async function updateBffSessionCsrfToken(id: string, csrfTokenHash: Buffer): Promise<void> {
+  await getDbPool().query(`UPDATE web_bff.session SET csrf_token_hash = $2 WHERE id = $1`, [id, csrfTokenHash]);
+}

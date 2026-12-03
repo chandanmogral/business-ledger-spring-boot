@@ -18,16 +18,30 @@ public class LedgerRepository {
     }
 
     public UUID insert(UUID organizationId, String displayName, String businessLabel, LedgerDirection direction) {
+        UUID ledgerId = UUID.randomUUID();
+        String businessName =
+                businessLabel != null && !businessLabel.isBlank() ? businessLabel.trim() : displayName.trim();
+        jdbc.sql(
+                        """
+                        INSERT INTO app.business (id, organization_id, name, status)
+                        VALUES (:id, :organizationId, :name, 'ACTIVE')
+                        """)
+                .param("id", ledgerId)
+                .param("organizationId", organizationId)
+                .param("name", businessName)
+                .update();
         return jdbc.sql(
                         """
-                        INSERT INTO app.ledger (organization_id, status, display_name, business_label, direction)
-                        VALUES (:organizationId, 'ACTIVE', :displayName, :businessLabel, :direction)
+                        INSERT INTO app.ledger (id, organization_id, status, display_name, business_label, direction, business_id)
+                        VALUES (:id, :organizationId, 'ACTIVE', :displayName, :businessLabel, :direction, :businessId)
                         RETURNING id
                         """)
+                .param("id", ledgerId)
                 .param("organizationId", organizationId)
                 .param("displayName", displayName)
                 .param("businessLabel", businessLabel)
                 .param("direction", direction.name())
+                .param("businessId", ledgerId)
                 .query(UUID.class)
                 .single();
     }
@@ -41,42 +55,26 @@ public class LedgerRepository {
     public Optional<LedgerRow> findByOrganizationAndId(UUID organizationId, UUID ledgerId) {
         return jdbc.sql(
                         """
-                        SELECT id, organization_id, status, display_name, business_label, direction
+                        SELECT id, organization_id, status, display_name, business_label, direction, business_id
                         FROM app.ledger
                         WHERE organization_id = :organizationId AND id = :ledgerId
                         """)
                 .param("organizationId", organizationId)
                 .param("ledgerId", ledgerId)
-                .query((rs, rowNum) -> new LedgerRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("organization_id", UUID.class),
-                        rs.getString("status"),
-                        rs.getString("display_name"),
-                        rs.getString("business_label"),
-                        rs.getString("direction") == null
-                                ? null
-                                : LedgerDirection.valueOf(rs.getString("direction"))))
+                .query((rs, rowNum) -> mapRow(rs))
                 .optional();
     }
 
     public List<LedgerRow> listForOrganization(UUID organizationId) {
         return jdbc.sql(
                         """
-                        SELECT id, organization_id, status, display_name, business_label, direction
+                        SELECT id, organization_id, status, display_name, business_label, direction, business_id
                         FROM app.ledger
                         WHERE organization_id = :organizationId AND status = 'ACTIVE'
                         ORDER BY display_name ASC, id ASC
                         """)
                 .param("organizationId", organizationId)
-                .query((rs, rowNum) -> new LedgerRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("organization_id", UUID.class),
-                        rs.getString("status"),
-                        rs.getString("display_name"),
-                        rs.getString("business_label"),
-                        rs.getString("direction") == null
-                                ? null
-                                : LedgerDirection.valueOf(rs.getString("direction"))))
+                .query((rs, rowNum) -> mapRow(rs))
                 .list();
     }
 
@@ -86,25 +84,40 @@ public class LedgerRepository {
         }
         return jdbc.sql(
                         """
-                        SELECT l.id, l.organization_id, l.status, l.display_name, l.business_label, l.direction
+                        SELECT DISTINCT l.id, l.organization_id, l.status, l.display_name, l.business_label,
+                               l.direction, l.business_id
                         FROM app.ledger l
-                        JOIN app.ledger_access_grant g
-                          ON g.organization_id = l.organization_id AND g.ledger_id = l.id
-                        WHERE l.organization_id = :orgId AND g.user_id = :userId AND l.status = 'ACTIVE'
+                        LEFT JOIN app.ledger_access_grant g
+                          ON g.organization_id = l.organization_id
+                         AND g.ledger_id = l.id
+                         AND g.user_id = :userId
+                         AND g.revoked_at IS NULL
+                        LEFT JOIN app.business_user_assignment a
+                          ON a.organization_id = l.organization_id
+                         AND a.business_id = l.business_id
+                         AND a.user_id = :userId
+                         AND a.status = 'ACTIVE'
+                         AND a.revoked_at IS NULL
+                        WHERE l.organization_id = :orgId
+                          AND l.status = 'ACTIVE'
+                          AND (g.id IS NOT NULL OR a.id IS NOT NULL)
                         ORDER BY l.display_name ASC, l.id ASC
                         """)
                 .param("orgId", organizationId)
                 .param("userId", userId)
-                .query((rs, rowNum) -> new LedgerRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("organization_id", UUID.class),
-                        rs.getString("status"),
-                        rs.getString("display_name"),
-                        rs.getString("business_label"),
-                        rs.getString("direction") == null
-                                ? null
-                                : LedgerDirection.valueOf(rs.getString("direction"))))
+                .query((rs, rowNum) -> mapRow(rs))
                 .list();
+    }
+
+    private static LedgerRow mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new LedgerRow(
+                rs.getObject("id", UUID.class),
+                rs.getObject("organization_id", UUID.class),
+                rs.getString("status"),
+                rs.getString("display_name"),
+                rs.getString("business_label"),
+                rs.getString("direction") == null ? null : LedgerDirection.valueOf(rs.getString("direction")),
+                rs.getObject("business_id", UUID.class));
     }
 
     public record LedgerRow(
@@ -113,5 +126,6 @@ public class LedgerRepository {
             String status,
             String displayName,
             String businessLabel,
-            LedgerDirection direction) {}
+            LedgerDirection direction,
+            UUID businessId) {}
 }

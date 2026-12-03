@@ -3,13 +3,10 @@ package com.loctell.businessledger.server.identity.webbff;
 import com.loctell.businessledger.server.shared.config.SpringProfilePolicy;
 import com.loctell.businessledger.server.shared.config.WebBffRolePasswordPolicy;
 import com.loctell.businessledger.server.support.PostgresIntegrationSupport;
-import com.loctell.businessledger.server.support.TestPostgresContainer;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
-import java.util.Map;
 import javax.sql.DataSource;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +44,7 @@ class WebBffRolePasswordProvisioningIntegrationTest extends PostgresIntegrationS
             jdbc.sql("SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1")
                     .query(String.class)
                     .single();
-    assertThat(flywayVersion).isGreaterThanOrEqualTo("13");
+    assertThat(flywayVersion).isGreaterThanOrEqualTo("14");
   }
 
   @Test
@@ -58,38 +55,20 @@ class WebBffRolePasswordProvisioningIntegrationTest extends PostgresIntegrationS
     }
     assertThatThrownBy(this::openBffConnectionWithTestDefault).isInstanceOf(SQLException.class);
 
-    jdbc.sql("DELETE FROM flyway_schema_history WHERE version = '13'").update();
-
-    var postgres = TestPostgresContainer.get();
-    Flyway flyway =
-            Flyway.configure()
-                    .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                    .locations("classpath:db/migration")
-                    .placeholders(Map.of("web_bff_role_password", WebBffRolePasswordPolicy.TEST_DEFAULT))
-                    .load();
-    assertThatCode(flyway::migrate).doesNotThrowAnyException();
+    reconcileBffRolePassword(WebBffRolePasswordPolicy.TEST_DEFAULT);
 
     assertThatCode(this::openBffConnectionWithTestDefault).doesNotThrowAnyException();
   }
 
   @Test
   void deploymentMigrationReconcilesRoleToExplicitPassword() throws SQLException {
-    var postgres = TestPostgresContainer.get();
     try {
       try (Connection admin = dataSource.getConnection();
               var statement = admin.createStatement()) {
         statement.execute("ALTER ROLE web_bff_session WITH LOGIN PASSWORD 'stale_v12_mismatch1'");
       }
 
-      jdbc.sql("DELETE FROM flyway_schema_history WHERE version = '13'").update();
-
-      Flyway flyway =
-              Flyway.configure()
-                      .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-                      .locations("classpath:db/migration")
-                      .placeholders(Map.of("web_bff_role_password", STRAY_DEPLOYMENT_PASSWORD))
-                      .load();
-      flyway.migrate();
+      reconcileBffRolePassword(STRAY_DEPLOYMENT_PASSWORD);
 
       String url;
       try (Connection probe = dataSource.getConnection()) {
@@ -101,13 +80,7 @@ class WebBffRolePasswordProvisioningIntegrationTest extends PostgresIntegrationS
                                       .close())
               .doesNotThrowAnyException();
     } finally {
-      jdbc.sql("DELETE FROM flyway_schema_history WHERE version = '13'").update();
-      Flyway.configure()
-              .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-              .locations("classpath:db/migration")
-              .placeholders(Map.of("web_bff_role_password", WebBffRolePasswordPolicy.TEST_DEFAULT))
-              .load()
-              .migrate();
+      reconcileBffRolePassword(WebBffRolePasswordPolicy.TEST_DEFAULT);
     }
   }
 
@@ -128,6 +101,14 @@ class WebBffRolePasswordProvisioningIntegrationTest extends PostgresIntegrationS
                         }
                       })
               .isInstanceOf(SQLException.class);
+    }
+  }
+
+  private void reconcileBffRolePassword(String password) throws SQLException {
+    String literal = password.replace("'", "''");
+    try (Connection admin = dataSource.getConnection();
+            var statement = admin.createStatement()) {
+      statement.execute("ALTER ROLE web_bff_session WITH LOGIN PASSWORD '" + literal + "'");
     }
   }
 

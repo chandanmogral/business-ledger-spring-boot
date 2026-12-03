@@ -26,6 +26,7 @@ class SecurityExposureTest extends PostgresIntegrationSupport {
         mockMvc.perform(get("/api/v1/health")).andExpect(status().isOk());
         mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/access-context")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
     }
 }

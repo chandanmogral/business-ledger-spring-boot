@@ -82,7 +82,7 @@ docker compose up --build
 - Web: `http://127.0.0.1:3000` (override host port with `WEB_PORT`)
 - API: `http://127.0.0.1:8080`
 
-The web container runs the standalone `server.js` image entrypoint and connects to PostgreSQL for **BFF sessions only** (`app.web_bff_session`).
+The web container runs the standalone `server.js` image entrypoint and connects to PostgreSQL for **BFF sessions only** (`web_bff.session` via role `web_bff_session`).
 
 Compose is **local development orchestration only**, not a production HA design.
 
