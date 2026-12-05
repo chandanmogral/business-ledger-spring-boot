@@ -13,6 +13,7 @@ import com.loctell.businessledger.server.ledger.idempotency.JournalIdempotencyGu
 import com.loctell.businessledger.server.ledger.idempotency.JournalRequestCanonicalizer;
 import com.loctell.businessledger.server.ledger.idempotency.JournalWriteOperation;
 import com.loctell.businessledger.server.ledger.persistence.JournalEntryRepository;
+import com.loctell.businessledger.server.ledger.persistence.JournalWriteIdempotencyRepository;
 import com.loctell.businessledger.server.ledger.persistence.JournalEntryRepository.LedgerDirectionSign;
 import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
 import com.loctell.businessledger.server.ledgers.domain.LedgerAccountRole;
@@ -48,8 +49,16 @@ public class LedgerJournalService {
     private final JournalEntryRepository journalEntryRepository;
     private final ChartOfAccountsService chartOfAccountsService;
     private final JournalIdempotencyGuard idempotencyGuard;
+    private final JournalWriteIdempotencyRepository writeIdempotencyRepository;
     private final AuditEventRepository auditEventRepository;
     private final JournalEntryService journalEntryService;
+
+    public record IdempotencyWriteStatus(
+            String status, String operation, UUID entryId, UUID ledgerId, UUID transferId) {
+        public static IdempotencyWriteStatus unknown() {
+            return new IdempotencyWriteStatus("unknown", null, null, null, null);
+        }
+    }
 
     public LedgerJournalService(
             AuthorizationService authorizationService,
@@ -61,6 +70,7 @@ public class LedgerJournalService {
             JournalEntryRepository journalEntryRepository,
             ChartOfAccountsService chartOfAccountsService,
             JournalIdempotencyGuard idempotencyGuard,
+            JournalWriteIdempotencyRepository writeIdempotencyRepository,
             AuditEventRepository auditEventRepository,
             JournalEntryService journalEntryService) {
         this.authorizationService = authorizationService;
@@ -72,6 +82,7 @@ public class LedgerJournalService {
         this.journalEntryRepository = journalEntryRepository;
         this.chartOfAccountsService = chartOfAccountsService;
         this.idempotencyGuard = idempotencyGuard;
+        this.writeIdempotencyRepository = writeIdempotencyRepository;
         this.auditEventRepository = auditEventRepository;
         this.journalEntryService = journalEntryService;
     }
@@ -388,6 +399,44 @@ public class LedgerJournalService {
                         ? LedgerDirectionSign.RECEIVABLE
                         : LedgerDirectionSign.PAYABLE;
         return journalEntryRepository.netPaiseOnPrimaryAccount(organizationId, primary, ledger.id(), sign);
+    }
+
+  @Transactional(readOnly = true)
+  public IdempotencyWriteStatus lookupIdempotencyWriteStatus(
+          UUID callerId, UUID organizationId, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return IdempotencyWriteStatus.unknown();
+        }
+        try {
+            authorizationService.requireActiveMembership(callerId, organizationId);
+        } catch (AuthorizationService.AuthorizationException e) {
+            return IdempotencyWriteStatus.unknown();
+        }
+        var row =
+                writeIdempotencyRepository
+                        .find(organizationId, idempotencyKey.trim())
+                        .orElse(null);
+        if (row == null) {
+            return IdempotencyWriteStatus.unknown();
+        }
+        JournalEntry entry =
+                journalEntryRepository
+                        .findByOrganizationAndId(organizationId, row.journalEntryId())
+                        .orElse(null);
+        if (entry == null || entry.ledgerId() == null || entry.status() != JournalEntryStatus.POSTED) {
+            return IdempotencyWriteStatus.unknown();
+        }
+        try {
+            authorizationService.requireLedgerRead(callerId, organizationId, entry.ledgerId());
+        } catch (AuthorizationService.AuthorizationException e) {
+            return IdempotencyWriteStatus.unknown();
+        }
+        return new IdempotencyWriteStatus(
+                "committed",
+                row.operation().name(),
+                entry.id(),
+                entry.ledgerId(),
+                entry.transferId());
     }
 
     private TransferDetail loadTransferByEntry(UUID organizationId, JournalEntry entry) {

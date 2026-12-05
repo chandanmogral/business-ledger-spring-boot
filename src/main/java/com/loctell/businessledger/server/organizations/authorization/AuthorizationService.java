@@ -13,6 +13,8 @@ import com.loctell.businessledger.server.organizations.persistence.OrganizationM
 import com.loctell.businessledger.server.platform.persistence.PlatformAdminGrantRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -170,6 +172,25 @@ public class AuthorizationService {
 
     public boolean platformAdminWithoutFinancialAccess(UUID userId) {
         return platformAdminGrantRepository.isActivePlatformAdmin(userId);
+    }
+
+    /** Presentation-only capabilities for a ledger; every write is still checked again on the server. */
+    public List<String> ledgerPresentationCapabilities(UUID userId, UUID organizationId, UUID ledgerId) {
+        List<String> caps = new ArrayList<>();
+        try {
+            requireLedgerPost(userId, organizationId, ledgerId);
+            caps.add(BusinessCapabilityMatrix.WRITE_LEDGER_ENTRY);
+        } catch (AuthorizationException ignored) {
+            // no post
+        }
+        try {
+            requireLedgerManage(userId, organizationId, ledgerId);
+            caps.add(BusinessCapabilityMatrix.WRITE_TRANSFER);
+            caps.add(BusinessCapabilityMatrix.WRITE_REVERSAL);
+        } catch (AuthorizationException ignored) {
+            // no manage
+        }
+        return List.copyOf(caps);
     }
 
     private LedgerRepository.LedgerRow ensureLedgerInOrganization(UUID organizationId, UUID ledgerId) {

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { fetchFinancialJson } from "@/lib/client/financial-fetch";
-import type { LedgerEntryDetail } from "@/lib/financial/types";
+import type { LedgerEntryDetail, LedgerSummary } from "@/lib/financial/types";
+import { EntryReversalPanel } from "./EntryReversalPanel";
 import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
 import styles from "./FinancialLayout.module.css";
@@ -21,6 +22,7 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
   const { organizationId, businessIds, scopeStatus } = useShellScope();
   const scope = useMemo(() => ({ organizationId, businessIds }), [organizationId, businessIds]);
   const [entry, setEntry] = useState<LedgerEntryDetail | null>(null);
+  const [ledger, setLedger] = useState<LedgerSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -43,6 +45,10 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
         setError(result.status === 403 ? "You do not have access to this entry." : "Could not load entry.");
       } else {
         setEntry(result.data);
+        const ledgerResult = await fetchFinancialJson<LedgerSummary>(`/api/bff/financial/ledgers/${ledgerId}`, scope);
+        if (!cancelled && ledgerResult.ok) {
+          setLedger(ledgerResult.data);
+        }
       }
       setLoading(false);
     })();
@@ -82,6 +88,7 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
             Amount: <MoneyText paise={entry.amountPaise} />
           </p>
           <EntryLinesTable lines={entry.lines} />
+          {ledger && <EntryReversalPanel ledgerId={ledgerId} entry={entry} ledgerCapabilities={ledger.capabilities} scope={scope} />}
         </>
       )}
     </div>

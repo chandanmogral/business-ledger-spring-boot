@@ -4,14 +4,20 @@ import com.loctell.businessledger.server.business.authorization.BusinessCapabili
 import com.loctell.businessledger.server.business.domain.BusinessRole;
 import com.loctell.businessledger.server.business.persistence.BusinessRepository;
 import com.loctell.businessledger.server.business.persistence.BusinessUserAssignmentRepository;
+import com.loctell.businessledger.server.ledgers.domain.LedgerAccessLevel;
+import com.loctell.businessledger.server.ledgers.persistence.LedgerAccessGrantRepository;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
 import com.loctell.businessledger.server.organizations.persistence.MembershipRow;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -21,14 +27,17 @@ public class AccessContextService {
     private final OrganizationMembershipRepository membershipRepository;
     private final BusinessRepository businessRepository;
     private final BusinessUserAssignmentRepository assignmentRepository;
+    private final LedgerAccessGrantRepository ledgerAccessGrantRepository;
 
     public AccessContextService(
             OrganizationMembershipRepository membershipRepository,
             BusinessRepository businessRepository,
-            BusinessUserAssignmentRepository assignmentRepository) {
+            BusinessUserAssignmentRepository assignmentRepository,
+            LedgerAccessGrantRepository ledgerAccessGrantRepository) {
         this.membershipRepository = membershipRepository;
         this.businessRepository = businessRepository;
         this.assignmentRepository = assignmentRepository;
+        this.ledgerAccessGrantRepository = ledgerAccessGrantRepository;
     }
 
     public AccessContextResponse buildForUser(UUID userId) {
@@ -52,21 +61,37 @@ public class AccessContextService {
                                 BusinessUserAssignmentRepository.AssignmentRow::businessRole));
         List<BusinessRepository.BusinessRow> businesses =
                 businessRepository.listAccessibleToUser(organizationId, userId, orgAdmin);
+        Map<UUID, Boolean> managerGrantByBusiness = new HashMap<>();
+        if (!orgAdmin) {
+            for (var grant : ledgerAccessGrantRepository.listActiveGrantsForUser(organizationId, userId)) {
+                if (grant.businessId() == null) {
+                    continue;
+                }
+                if (grant.accessLevel() == LedgerAccessLevel.MANAGER) {
+                    managerGrantByBusiness.put(grant.businessId(), true);
+                }
+            }
+        }
+        Set<UUID> businessIds = new HashSet<>();
+        businesses.forEach(b -> businessIds.add(b.id()));
         List<BusinessAccessView> businessViews = businesses.stream()
                 .map(b -> {
                     BusinessRole role = orgAdmin ? null : roleByBusiness.get(b.id());
-                    List<String> businessCaps =
-                            orgAdmin
-                                    ? BusinessCapabilityMatrix.capabilitiesForOrgAdmin()
-                                    : role == null
-                                            ? List.of()
-                                            : BusinessCapabilityMatrix.capabilitiesForBusinessRole(role);
+                    Set<String> businessCaps = new LinkedHashSet<>();
+                    if (orgAdmin) {
+                        businessCaps.addAll(BusinessCapabilityMatrix.capabilitiesForOrgAdmin());
+                    } else if (role != null) {
+                        businessCaps.addAll(BusinessCapabilityMatrix.capabilitiesForBusinessRole(role));
+                    }
+                    if (Boolean.TRUE.equals(managerGrantByBusiness.get(b.id()))) {
+                        mergeLegacyManagerGrantCapabilities(businessCaps);
+                    }
                     return new BusinessAccessView(
                             b.id(),
                             b.name(),
                             b.status().name(),
                             orgAdmin ? null : role == null ? null : role.name(),
-                            businessCaps);
+                            List.copyOf(businessCaps));
                 })
                 .toList();
         List<String> organizationCapabilities =
@@ -94,4 +119,11 @@ public class AccessContextService {
 
     public record BusinessAccessView(
             UUID businessId, String name, String status, String businessRole, List<String> capabilities) {}
+
+    private static void mergeLegacyManagerGrantCapabilities(Set<String> caps) {
+        caps.add(BusinessCapabilityMatrix.NAV_NEW_ENTRY);
+        caps.add(BusinessCapabilityMatrix.WRITE_LEDGER_ENTRY);
+        caps.add(BusinessCapabilityMatrix.WRITE_TRANSFER);
+        caps.add(BusinessCapabilityMatrix.WRITE_REVERSAL);
+    }
 }

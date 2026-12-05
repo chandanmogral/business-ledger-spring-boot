@@ -7,6 +7,7 @@ export type LedgerSummary = {
   businessId: string;
   direction: "RECEIVABLE" | "PAYABLE";
   balancePaise: PaiseString;
+  capabilities: string[];
 };
 
 export type OverviewResponse = {
@@ -26,6 +27,9 @@ export type LedgerHistoryEntry = {
   reference: string | null;
   entryEvent: string;
   amountPaise: PaiseString | null;
+  transferId: string | null;
+  reversesEntryId: string | null;
+  reversedByEntryId: string | null;
 };
 
 export type LedgerHistoryResponse = {
@@ -35,6 +39,9 @@ export type LedgerHistoryResponse = {
 };
 
 export type LedgerEntryDetail = LedgerHistoryEntry & {
+  transferId: string | null;
+  reversesEntryId: string | null;
+  reversedByEntryId: string | null;
   lines: Array<{
     lineNumber: number;
     accountId: string;

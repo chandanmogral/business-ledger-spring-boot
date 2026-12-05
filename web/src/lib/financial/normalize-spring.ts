@@ -16,6 +16,7 @@ type SpringLedgerSummary = {
   businessId: string;
   direction: "RECEIVABLE" | "PAYABLE";
   balancePaise: string | number;
+  capabilities?: string[];
 };
 
 export function normalizeLedgerSummary(row: SpringLedgerSummary): LedgerSummary {
@@ -26,6 +27,7 @@ export function normalizeLedgerSummary(row: SpringLedgerSummary): LedgerSummary 
     businessId: row.businessId,
     direction: row.direction,
     balancePaise: paiseToJsonString(row.balancePaise),
+    capabilities: row.capabilities ?? [],
   };
 }
 
@@ -58,6 +60,9 @@ function normalizeHistoryEntry(entry: {
   reference: string | null;
   entryEvent: string;
   amountPaise: string | number | null;
+  transferId?: string | null;
+  reversesEntryId?: string | null;
+  reversedByEntryId?: string | null;
 }): LedgerHistoryEntry {
   return {
     id: entry.id,
@@ -66,6 +71,9 @@ function normalizeHistoryEntry(entry: {
     reference: entry.reference,
     entryEvent: entry.entryEvent,
     amountPaise: entry.amountPaise == null ? null : paiseToJsonString(entry.amountPaise),
+    transferId: entry.transferId ?? null,
+    reversesEntryId: entry.reversesEntryId ?? null,
+    reversedByEntryId: entry.reversedByEntryId ?? null,
   };
 }
 
@@ -88,6 +96,9 @@ export function normalizeEntryDetail(payload: {
   reference: string | null;
   entryEvent: string;
   amountPaise: string | number | null;
+  transferId?: string | null;
+  reversesEntryId?: string | null;
+  reversedByEntryId?: string | null;
   lines: Array<{
     lineNumber: number;
     accountId: string;
@@ -97,6 +108,9 @@ export function normalizeEntryDetail(payload: {
 }): LedgerEntryDetail {
   return {
     ...normalizeHistoryEntry(payload),
+    transferId: payload.transferId ?? null,
+    reversesEntryId: payload.reversesEntryId ?? null,
+    reversedByEntryId: payload.reversedByEntryId ?? null,
     lines: payload.lines.map((line) => ({
       lineNumber: line.lineNumber,
       accountId: line.accountId,
@@ -139,6 +153,24 @@ export function normalizeEntrySearch(payload: {
       reversesEntryId: row.reversesEntryId,
       reversedByEntryId: row.reversedByEntryId,
     })),
+  };
+}
+
+export function normalizeTransfer(payload: {
+  id: string;
+  sourceLedgerId: string;
+  destinationLedgerId: string;
+  amountPaise: string | number;
+  outbound: Parameters<typeof normalizeEntryDetail>[0];
+  inbound: Parameters<typeof normalizeEntryDetail>[0];
+}) {
+  return {
+    transferId: payload.id,
+    sourceLedgerId: payload.sourceLedgerId,
+    destinationLedgerId: payload.destinationLedgerId,
+    amountPaise: paiseToJsonString(payload.amountPaise),
+    outbound: normalizeEntryDetail(payload.outbound),
+    inbound: normalizeEntryDetail(payload.inbound),
   };
 }
 

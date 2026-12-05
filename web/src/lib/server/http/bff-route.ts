@@ -5,11 +5,15 @@ import { readSessionCookie, sessionCookieName, sessionCookieOptions, clearSessio
 
 const MAX_JSON_BYTES = 32_768;
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store",
+};
+
 export function assertBrowserOrigin(request: Request): string | NextResponse {
   const origin = request.headers.get("origin");
   const config = getBffServerConfig();
   if (!isOriginAllowed(origin, config)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
   }
   return origin!;
 }
@@ -50,5 +54,5 @@ export class BffRequestError extends Error {
 }
 
 export function unauthorized(message = "Unauthenticated") {
-  return NextResponse.json({ error: message }, { status: 401 });
+  return NextResponse.json({ error: message }, { status: 401, headers: NO_STORE_HEADERS });
 }

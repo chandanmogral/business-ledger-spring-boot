@@ -12,6 +12,7 @@ import { MoneyText } from "./MoneyText";
 import styles from "./FinancialLayout.module.css";
 import { formatDateOnly, validateDateRange } from "@/lib/dates";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { canPostLedgerEntry, canTransfer } from "@/lib/financial/write-capabilities";
 
 const EVENT_TYPES = [
   "OPENING",
@@ -142,6 +143,20 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
               {ledger.direction === "RECEIVABLE" ? "Receivable" : "Payable"} · Balance{" "}
               <MoneyText paise={ledger.balancePaise} />
             </p>
+            {(canPostLedgerEntry(ledger.capabilities) || canTransfer(ledger.capabilities)) && (
+              <div className={styles.actions}>
+                {canPostLedgerEntry(ledger.capabilities) && (
+                  <Link className={styles.linkButton} href="/new-entry">
+                    Post entry
+                  </Link>
+                )}
+                {canTransfer(ledger.capabilities) && (
+                  <Link className={styles.linkButton} href="/new-entry">
+                    Transfer
+                  </Link>
+                )}
+              </div>
+            )}
           </header>
           <form id="ledger-history-filters" className={styles.toolbar} onSubmit={(event) => event.preventDefault()}>
             <div className={styles.field}>

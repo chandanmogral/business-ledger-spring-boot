@@ -119,6 +119,19 @@ class BusinessAccessIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
+    void legacyManagerGrantAddsWriteCapabilitiesToAccessContext() {
+        var ctx = accessContextService.buildForUser(logger);
+        var orgCtx = ctx.organizations().stream().filter(o -> o.organizationId().equals(org)).findFirst().orElseThrow();
+        var business =
+                orgCtx.businesses().stream()
+                        .filter(b -> b.businessId()
+                                .equals(ledgerRepository.findByOrganizationAndId(org, ledger).orElseThrow().businessId()))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(business.capabilities()).contains("write.ledger_entry", "write.transfer", "write.reversal", "nav.new_entry");
+    }
+
+    @Test
     void loggerAssignmentAloneAllowsPostButNotTransfer() {
         UUID loggerOnlyLedger = ledgerRepository.insert(org);
         assignBusinessRole(org, logger, loggerOnlyLedger, BusinessRole.LEDGER_LOGGER);

@@ -4,6 +4,7 @@ import com.loctell.businessledger.server.ledgers.domain.LedgerAccessLevel;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,6 +34,30 @@ public class LedgerAccessGrantRepository {
                 .optional()
                 .map(LedgerAccessLevel::valueOf);
     }
+
+    public List<UserLedgerGrantRow> listActiveGrantsForUser(UUID organizationId, UUID userId) {
+        return jdbc.sql(
+                        """
+                        SELECT g.ledger_id, l.business_id, g.access_level
+                        FROM app.ledger_access_grant g
+                        JOIN app.ledger l
+                          ON l.organization_id = g.organization_id AND l.id = g.ledger_id
+                        WHERE g.organization_id = :organizationId
+                          AND g.user_id = :userId
+                          AND g.revoked_at IS NULL
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .query(
+                        (rs, rowNum) ->
+                                new UserLedgerGrantRow(
+                                        rs.getObject("ledger_id", UUID.class),
+                                        rs.getObject("business_id", UUID.class),
+                                        LedgerAccessLevel.valueOf(rs.getString("access_level"))))
+                .list();
+    }
+
+    public record UserLedgerGrantRow(UUID ledgerId, UUID businessId, LedgerAccessLevel accessLevel) {}
 
     public void grant(
             UUID organizationId, UUID userId, UUID ledgerId, LedgerAccessLevel accessLevel, UUID grantedByUserId) {

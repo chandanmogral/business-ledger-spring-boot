@@ -402,6 +402,95 @@ class LedgerJournalIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
+    void lookupIdempotencyWriteStatusForCommittedPost() {
+        String key = "status-lookup-" + UUID.randomUUID();
+        var posted =
+                ledgerJournalService.postEvent(
+                        admin,
+                        orgId,
+                        receivableLedger,
+                        EntryEventType.INVOICE,
+                        12_345L,
+                        LocalDate.of(2025, 5, 1),
+                        "Lookup",
+                        null,
+                        key);
+        var status = ledgerJournalService.lookupIdempotencyWriteStatus(admin, orgId, key);
+        assertThat(status.status()).isEqualTo("committed");
+        assertThat(status.operation()).isEqualTo("POST_EVENT");
+        assertThat(status.entryId()).isEqualTo(posted.entry().id());
+        assertThat(status.ledgerId()).isEqualTo(receivableLedger);
+        assertThat(ledgerJournalService.lookupIdempotencyWriteStatus(admin, orgId, "missing-key-12345678").status())
+                .isEqualTo("unknown");
+    }
+
+    @Test
+    void lookupIdempotencyWriteStatusRequiresMembershipBeforeKeyProbe() {
+        UUID outsider = appUserRepository.insert("lj-out-" + UUID.randomUUID(), "Out", UserStatus.ACTIVE).id();
+        String key = "status-out-" + UUID.randomUUID();
+        ledgerJournalService.postEvent(
+                admin,
+                orgId,
+                receivableLedger,
+                EntryEventType.INVOICE,
+                100L,
+                LocalDate.of(2025, 5, 2),
+                "Seed",
+                null,
+                key);
+        assertThat(ledgerJournalService.lookupIdempotencyWriteStatus(outsider, orgId, key).status())
+                .isEqualTo("unknown");
+        assertThat(ledgerJournalService.lookupIdempotencyWriteStatus(outsider, orgId, "missing-key-12345678").status())
+                .isEqualTo("unknown");
+    }
+
+    @Test
+    void lookupIdempotencyWriteStatusHidesCommittedKeyWithoutLedgerRead() {
+        UUID memberNoGrant =
+                appUserRepository.insert("lj-noread-" + UUID.randomUUID(), "NoGrant", UserStatus.ACTIVE).id();
+        membershipRepository.insert(orgId, memberNoGrant, OrgRole.MEMBER, MembershipStatus.ACTIVE);
+        String key = "status-noread-" + UUID.randomUUID();
+        ledgerJournalService.postEvent(
+                admin,
+                orgId,
+                receivableLedger,
+                EntryEventType.INVOICE,
+                100L,
+                LocalDate.of(2025, 5, 3),
+                "Hidden",
+                null,
+                key);
+        assertThat(ledgerJournalService.lookupIdempotencyWriteStatus(memberNoGrant, orgId, key).status())
+                .isEqualTo("unknown");
+        assertThat(
+                        ledgerJournalService
+                                .lookupIdempotencyWriteStatus(memberNoGrant, orgId, "missing-key-12345678")
+                                .status())
+                .isEqualTo("unknown");
+    }
+
+    @Test
+    void lookupIdempotencyWriteStatusReturnsCommittedForLedgerReader() {
+        String key = "status-viewer-" + UUID.randomUUID();
+        var posted =
+                ledgerJournalService.postEvent(
+                        admin,
+                        orgId,
+                        receivableLedger,
+                        EntryEventType.INVOICE,
+                        500L,
+                        LocalDate.of(2025, 5, 4),
+                        "Viewer read",
+                        null,
+                        key);
+        var status = ledgerJournalService.lookupIdempotencyWriteStatus(viewer, orgId, key);
+        assertThat(status.status()).isEqualTo("committed");
+        assertThat(status.entryId()).isEqualTo(posted.entry().id());
+        assertThat(ledgerJournalService.lookupIdempotencyWriteStatus(viewer, orgId, "missing-key-12345678").status())
+                .isEqualTo("unknown");
+    }
+
+    @Test
     void transferMovesBalanceAtomically() {
         ledgerJournalService.postEvent(
                 admin,

@@ -10,7 +10,10 @@ import com.loctell.businessledger.server.ledgers.LedgerJournalService.TransferDe
 import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
 import com.loctell.businessledger.server.ledgers.domain.LedgerDirection;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository.LedgerRow;
+import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
+import com.loctell.businessledger.server.shared.json.ExactLongPaiseDeserializer;
 import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -36,16 +39,27 @@ public class LedgerJournalController {
 
     private final LedgerJournalService ledgerJournalService;
     private final CurrentUserProvider currentUserProvider;
+    private final AuthorizationService authorizationService;
 
-    public LedgerJournalController(LedgerJournalService ledgerJournalService, CurrentUserProvider currentUserProvider) {
+    public LedgerJournalController(
+            LedgerJournalService ledgerJournalService,
+            CurrentUserProvider currentUserProvider,
+            AuthorizationService authorizationService) {
         this.ledgerJournalService = ledgerJournalService;
         this.currentUserProvider = currentUserProvider;
+        this.authorizationService = authorizationService;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public List<LedgerSummaryResponse> list(@PathVariable UUID organizationId) {
-        return ledgerJournalService.listLedgers(currentUserProvider.requireUserId(), organizationId).stream()
-                .map(LedgerSummaryResponse::from)
+        UUID userId = currentUserProvider.requireUserId();
+        return ledgerJournalService.listLedgers(userId, organizationId).stream()
+                .map(
+                        detail ->
+                                LedgerSummaryResponse.from(
+                                        detail,
+                                        authorizationService.ledgerPresentationCapabilities(
+                                                userId, organizationId, detail.ledger().id())))
                 .toList();
     }
 
@@ -65,13 +79,18 @@ public class LedgerJournalController {
                 ledgerJournalService
                         .getLedger(currentUserProvider.requireUserId(), organizationId, row.id())
                         .balancePaise();
-        return LedgerSummaryResponse.from(new LedgerDetail(row, balance));
+        UUID userId = currentUserProvider.requireUserId();
+        return LedgerSummaryResponse.from(
+                new LedgerDetail(row, balance),
+                authorizationService.ledgerPresentationCapabilities(userId, organizationId, row.id()));
     }
 
     @GetMapping(path = "/{ledgerId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public LedgerSummaryResponse get(@PathVariable UUID organizationId, @PathVariable UUID ledgerId) {
+        UUID userId = currentUserProvider.requireUserId();
+        LedgerDetail detail = ledgerJournalService.getLedger(userId, organizationId, ledgerId);
         return LedgerSummaryResponse.from(
-                ledgerJournalService.getLedger(currentUserProvider.requireUserId(), organizationId, ledgerId));
+                detail, authorizationService.ledgerPresentationCapabilities(userId, organizationId, ledgerId));
     }
 
     @GetMapping(path = "/{ledgerId}/entries", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -178,7 +197,7 @@ public class LedgerJournalController {
 
     public record PostLedgerEventRequest(
             @NotNull EntryEventType eventType,
-            @NotNull Long amountPaise,
+            @NotNull @JsonDeserialize(using = ExactLongPaiseDeserializer.class) Long amountPaise,
             @NotNull LocalDate entryDate,
             @NotBlank String description,
             String reference) {}
@@ -186,7 +205,7 @@ public class LedgerJournalController {
     public record TransferRequest(
             @NotNull UUID sourceLedgerId,
             @NotNull UUID destinationLedgerId,
-            @NotNull Long amountPaise,
+            @NotNull @JsonDeserialize(using = ExactLongPaiseDeserializer.class) Long amountPaise,
             @NotNull LocalDate entryDate,
             @NotBlank String description,
             String reference) {}
@@ -200,8 +219,9 @@ public class LedgerJournalController {
             String businessLabel,
             UUID businessId,
             LedgerDirection direction,
-            long balancePaise) {
-        static LedgerSummaryResponse from(LedgerDetail detail) {
+            long balancePaise,
+            List<String> capabilities) {
+        static LedgerSummaryResponse from(LedgerDetail detail, List<String> capabilities) {
             LedgerRow l = detail.ledger();
             return new LedgerSummaryResponse(
                     l.id(),
@@ -209,7 +229,8 @@ public class LedgerJournalController {
                     l.businessLabel(),
                     l.businessId(),
                     l.direction(),
-                    detail.balancePaise());
+                    detail.balancePaise(),
+                    capabilities);
         }
     }
 
@@ -229,6 +250,9 @@ public class LedgerJournalController {
             String reference,
             String entryEvent,
             Long amountPaise,
+            UUID transferId,
+            UUID reversesEntryId,
+            UUID reversedByEntryId,
             List<LedgerLineResponse> lines) {
         static LedgerEntryResponse from(EntryWithLines bundle) {
             JournalEntry e = bundle.entry();
@@ -239,6 +263,9 @@ public class LedgerJournalController {
                     e.reference(),
                     e.entryEvent(),
                     e.amountPaise(),
+                    e.transferId(),
+                    e.reversesEntryId(),
+                    e.reversedByEntryId(),
                     bundle.lines().stream().map(LedgerLineResponse::from).toList());
         }
     }

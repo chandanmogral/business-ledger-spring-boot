@@ -14,6 +14,7 @@ import {
   releaseRefreshLock,
   revokeBffSession,
   tryAcquireRefreshLock,
+  clearAmbiguousWriteState,
   updateBffSessionActivity,
   updateBffSessionCredentials,
   type BffSessionRow,
@@ -271,6 +272,7 @@ export async function logoutSession(
   credentials: StoredCredentials,
   row: BffSessionRow,
 ): Promise<void> {
+  await clearAmbiguousWriteState(row.id);
   await revokeBffSession(row.id);
   try {
     await springLogout(credentials.accessToken, credentials.refreshToken);

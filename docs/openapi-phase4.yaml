@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Business Ledger API — general ledger and ledgers (Phase 4)
-  version: 0.4.1
+  version: 0.4.2
   description: |
     **Preferred financial writes:** ledger-scoped routes under `/ledgers` with integer paise.
     Organization `/journal-entries` routes are legacy decimal-major compatibility (see docs/legacy-journal-api-deprecation.md).
@@ -37,6 +37,10 @@ paths:
     get:
       security: [{ bearerAuth: [] }]
       summary: Transfer detail
+  /api/v1/organizations/{organizationId}/ledger-writes/idempotency-keys/{idempotencyKey}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lookup idempotency write status — active org member; committed details only with ledger read; otherwise unknown (no digest)
   /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/entries/{entryId}/reverse:
     post:
       security: [{ bearerAuth: [] }]
@@ -90,7 +94,28 @@ components:
       required: [eventType, amountPaise, entryDate, description]
       properties:
         eventType: { type: string }
-        amountPaise: { type: integer, format: int64 }
+        amountPaise:
+          oneOf:
+            - { type: integer, format: int64 }
+            - { type: string, pattern: "^-?\\d+$", description: "Exact decimal string paise (web BFF)" }
         entryDate: { type: string, format: date }
         description: { type: string }
         reference: { type: string }
+    LedgerSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        businessId: { type: string, format: uuid }
+        balancePaise: { type: integer, format: int64 }
+        capabilities:
+          type: array
+          items: { type: string }
+          description: Presentation-only; server re-checks every write
+    LedgerEntryDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transferId: { type: string, format: uuid, nullable: true }
+        reversesEntryId: { type: string, format: uuid, nullable: true }
+        reversedByEntryId: { type: string, format: uuid, nullable: true }

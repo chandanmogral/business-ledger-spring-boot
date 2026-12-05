@@ -70,6 +70,9 @@ function makeRow(overrides: Partial<BffSessionRow> & { credentialPlain?: string 
     lastActivityAt: created,
     revokedAt: null,
     refreshLockedUntil: null,
+    ambiguousWriteCiphertext: null,
+    ambiguousWriteSlotKey: null,
+    ambiguousWriteRequestDigest: null,
     ...rest,
   };
 }

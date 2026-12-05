@@ -1,10 +1,5 @@
-import { PhasePlaceholder } from "@/components/shell/PhasePlaceholder";
+import { NewEntryWorkspace } from "@/components/financial/NewEntryWorkspace";
 
 export default function NewEntryPage() {
-  return (
-    <PhasePlaceholder
-      title="New entry"
-      detail="Guided posting flows arrive in Phase 5. Server authorization already gates ledger writes."
-    />
-  );
+  return <NewEntryWorkspace />;
 }
