@@ -123,15 +123,38 @@ public class LedgerJournalService {
             LedgerDirection direction,
             UUID orgBankAccountId,
             Map<String, UUID> roleAccounts) {
-        authorizationService.requireOrganizationAdmin(callerId, organizationId);
+        return createLedger(
+                callerId, organizationId, null, displayName, businessLabel, direction, orgBankAccountId, roleAccounts);
+    }
+
+    @Transactional
+    public LedgerRow createLedger(
+            UUID callerId,
+            UUID organizationId,
+            UUID businessId,
+            String displayName,
+            String businessLabel,
+            LedgerDirection direction,
+            UUID orgBankAccountId,
+            Map<String, UUID> roleAccounts) {
+        if (businessId != null) {
+            authorizationService.requireLedgerSetup(callerId, organizationId, businessId);
+        } else {
+            authorizationService.requireOrganizationAdmin(callerId, organizationId);
+        }
         chartOfAccountsService.requireActiveAccount(organizationId, orgBankAccountId);
         orgBankAccountRepository.setBankAccount(organizationId, orgBankAccountId);
         UUID ledgerId =
                 ledgerRepository.insert(
-                        organizationId, displayName.trim(), blankToNull(businessLabel), direction);
+                        organizationId,
+                        businessId,
+                        displayName.trim(),
+                        blankToNull(businessLabel),
+                        direction);
         applyRoleMappings(organizationId, ledgerId, direction, roleAccounts);
+        String auditContext = businessId == null ? null : "businessId=" + businessId;
         auditEventRepository.record(
-                callerId, organizationId, "LEDGER_CREATED", "ledger", ledgerId.toString(), null);
+                callerId, organizationId, "LEDGER_CREATED", "ledger", ledgerId.toString(), auditContext);
         return ledgerRepository.findByOrganizationAndId(organizationId, ledgerId).orElseThrow();
     }
 

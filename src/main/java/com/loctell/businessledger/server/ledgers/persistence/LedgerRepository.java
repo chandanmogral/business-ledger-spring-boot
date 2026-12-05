@@ -18,18 +18,33 @@ public class LedgerRepository {
     }
 
     public UUID insert(UUID organizationId, String displayName, String businessLabel, LedgerDirection direction) {
+        return insert(organizationId, null, displayName, businessLabel, direction);
+    }
+
+    public UUID insert(
+            UUID organizationId,
+            UUID existingBusinessId,
+            String displayName,
+            String businessLabel,
+            LedgerDirection direction) {
         UUID ledgerId = UUID.randomUUID();
-        String businessName =
-                businessLabel != null && !businessLabel.isBlank() ? businessLabel.trim() : displayName.trim();
-        jdbc.sql(
-                        """
-                        INSERT INTO app.business (id, organization_id, name, status)
-                        VALUES (:id, :organizationId, :name, 'ACTIVE')
-                        """)
-                .param("id", ledgerId)
-                .param("organizationId", organizationId)
-                .param("name", businessName)
-                .update();
+        UUID businessId;
+        if (existingBusinessId != null) {
+            businessId = existingBusinessId;
+        } else {
+            String businessName =
+                    businessLabel != null && !businessLabel.isBlank() ? businessLabel.trim() : displayName.trim();
+            businessId = ledgerId;
+            jdbc.sql(
+                            """
+                            INSERT INTO app.business (id, organization_id, name, status)
+                            VALUES (:id, :organizationId, :name, 'ACTIVE')
+                            """)
+                    .param("id", ledgerId)
+                    .param("organizationId", organizationId)
+                    .param("name", businessName)
+                    .update();
+        }
         return jdbc.sql(
                         """
                         INSERT INTO app.ledger (id, organization_id, status, display_name, business_label, direction, business_id)
@@ -41,7 +56,7 @@ public class LedgerRepository {
                 .param("displayName", displayName)
                 .param("businessLabel", businessLabel)
                 .param("direction", direction.name())
-                .param("businessId", ledgerId)
+                .param("businessId", businessId)
                 .query(UUID.class)
                 .single();
     }

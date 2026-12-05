@@ -54,4 +54,135 @@ public class BusinessUserAssignmentRepository {
     }
 
     public record AssignmentRow(UUID businessId, BusinessRole businessRole) {}
+
+    public List<AssignmentDetailRow> listActiveForBusiness(UUID organizationId, UUID businessId) {
+        return jdbc.sql(
+                        """
+                        SELECT a.user_id, a.business_role, u.display_name, u.login_email, a.assigned_at
+                        FROM app.business_user_assignment a
+                        JOIN app.app_user u ON u.id = a.user_id
+                        WHERE a.organization_id = :organizationId
+                          AND a.business_id = :businessId
+                          AND a.status = 'ACTIVE'
+                          AND a.revoked_at IS NULL
+                        ORDER BY u.display_name, a.user_id
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .query((rs, rowNum) ->
+                        new AssignmentDetailRow(
+                                rs.getObject("user_id", UUID.class),
+                                rs.getString("display_name"),
+                                rs.getString("login_email"),
+                                BusinessRole.valueOf(rs.getString("business_role")),
+                                rs.getTimestamp("assigned_at").toInstant()))
+                .list();
+    }
+
+    public List<AssignmentDetailRow> listActiveForOrganization(UUID organizationId) {
+        return jdbc.sql(
+                        """
+                        SELECT a.business_id, a.user_id, a.business_role, u.display_name, u.login_email, a.assigned_at
+                        FROM app.business_user_assignment a
+                        JOIN app.app_user u ON u.id = a.user_id
+                        WHERE a.organization_id = :organizationId
+                          AND a.status = 'ACTIVE'
+                          AND a.revoked_at IS NULL
+                        ORDER BY a.business_id, u.display_name
+                        """)
+                .param("organizationId", organizationId)
+                .query((rs, rowNum) ->
+                        new AssignmentDetailRow(
+                                rs.getObject("business_id", UUID.class),
+                                rs.getObject("user_id", UUID.class),
+                                rs.getString("display_name"),
+                                rs.getString("login_email"),
+                                BusinessRole.valueOf(rs.getString("business_role")),
+                                rs.getTimestamp("assigned_at").toInstant()))
+                .list();
+    }
+
+    public boolean assignActive(UUID organizationId, UUID businessId, UUID userId, BusinessRole role) {
+        int updated =
+                jdbc.sql(
+                                """
+                                INSERT INTO app.business_user_assignment (
+                                  organization_id, business_id, user_id, business_role, status
+                                ) VALUES (:organizationId, :businessId, :userId, :role, 'ACTIVE')
+                                ON CONFLICT (organization_id, business_id, user_id) DO UPDATE
+                                  SET business_role = EXCLUDED.business_role,
+                                      status = 'ACTIVE',
+                                      revoked_at = NULL,
+                                      assigned_at = NOW()
+                                WHERE app.business_user_assignment.status <> 'ACTIVE'
+                                   OR app.business_user_assignment.revoked_at IS NOT NULL
+                                   OR app.business_user_assignment.business_role <> EXCLUDED.business_role
+                                """)
+                        .param("organizationId", organizationId)
+                        .param("businessId", businessId)
+                        .param("userId", userId)
+                        .param("role", role.name())
+                        .update();
+        return updated == 1;
+    }
+
+    public boolean changeActiveRole(
+            UUID organizationId,
+            UUID businessId,
+            UUID userId,
+            BusinessRole expectedCurrent,
+            BusinessRole newRole) {
+        return jdbc.sql(
+                        """
+                        UPDATE app.business_user_assignment
+                        SET business_role = :newRole, assigned_at = NOW()
+                        WHERE organization_id = :organizationId
+                          AND business_id = :businessId
+                          AND user_id = :userId
+                          AND status = 'ACTIVE'
+                          AND revoked_at IS NULL
+                          AND business_role = :expectedCurrent
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .param("expectedCurrent", expectedCurrent.name())
+                .param("newRole", newRole.name())
+                .update() == 1;
+    }
+
+    public boolean revokeActiveAssignment(UUID organizationId, UUID businessId, UUID userId) {
+        return jdbc.sql(
+                        """
+                        UPDATE app.business_user_assignment
+                        SET status = 'REVOKED', revoked_at = NOW()
+                        WHERE organization_id = :organizationId
+                          AND business_id = :businessId
+                          AND user_id = :userId
+                          AND status = 'ACTIVE'
+                          AND revoked_at IS NULL
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .update() == 1;
+    }
+
+    public record AssignmentDetailRow(
+            UUID businessId,
+            UUID userId,
+            String displayName,
+            String loginEmail,
+            BusinessRole businessRole,
+            java.time.Instant assignedAt) {
+
+        public AssignmentDetailRow(
+                UUID userId,
+                String displayName,
+                String loginEmail,
+                BusinessRole businessRole,
+                java.time.Instant assignedAt) {
+            this(null, userId, displayName, loginEmail, businessRole, assignedAt);
+        }
+    }
 }

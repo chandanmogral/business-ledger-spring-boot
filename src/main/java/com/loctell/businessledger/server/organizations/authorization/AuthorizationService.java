@@ -1,6 +1,7 @@
 package com.loctell.businessledger.server.organizations.authorization;
 
 import com.loctell.businessledger.server.business.authorization.BusinessCapabilityMatrix;
+import com.loctell.businessledger.server.business.domain.BusinessRole;
 import com.loctell.businessledger.server.business.persistence.BusinessRepository;
 import com.loctell.businessledger.server.business.persistence.BusinessUserAssignmentRepository;
 import com.loctell.businessledger.server.identity.domain.UserStatus;
@@ -136,6 +137,75 @@ public class AuthorizationService {
             return;
         }
         throw AuthorizationException.forbidden();
+    }
+
+    public boolean isOrganizationAdmin(UUID userId, UUID organizationId) {
+        requireActiveUser(userId);
+        return membershipRepository
+                .findActiveMembership(organizationId, userId)
+                .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                .orElse(false);
+    }
+
+    public void requireBusinessAdministration(UUID userId, UUID organizationId, UUID businessId) {
+        requireActiveUser(userId);
+        membershipRepository
+                .findActiveMembership(organizationId, userId)
+                .orElseThrow(AuthorizationException::forbidden);
+        businessRepository
+                .findByOrganizationAndId(organizationId, businessId)
+                .orElseThrow(AuthorizationException::forbidden);
+        if (isOrganizationAdmin(userId, organizationId)) {
+            return;
+        }
+        businessUserAssignmentRepository
+                .findActiveRole(organizationId, userId, businessId)
+                .filter(r -> r == BusinessRole.BUSINESS_ADMIN)
+                .orElseThrow(AuthorizationException::forbidden);
+    }
+
+    public void requireLedgerSetup(UUID userId, UUID organizationId, UUID businessId) {
+        requireBusinessAdministration(userId, organizationId, businessId);
+        var business = businessRepository
+                .findByOrganizationAndId(organizationId, businessId)
+                .orElseThrow(AuthorizationException::forbidden);
+        if (business.status() != com.loctell.businessledger.server.business.domain.BusinessStatus.ACTIVE) {
+            throw AuthorizationException.forbidden();
+        }
+    }
+
+    public void requireAssignmentDirectoryRead(UUID userId, UUID organizationId) {
+        requireActiveMembership(userId, organizationId);
+        if (isOrganizationAdmin(userId, organizationId)) {
+            return;
+        }
+        boolean businessAdmin =
+                businessUserAssignmentRepository.listActiveForUser(organizationId, userId).stream()
+                        .anyMatch(a -> a.businessRole() == BusinessRole.BUSINESS_ADMIN);
+        if (!businessAdmin) {
+            throw AuthorizationException.forbidden();
+        }
+    }
+
+    public void requireManageBusinessAssignments(UUID userId, UUID organizationId, UUID businessId) {
+        requireBusinessAdministration(userId, organizationId, businessId);
+    }
+
+    public void ensureCanAssignBusinessRole(
+            UUID actorId, UUID organizationId, UUID businessId, BusinessRole targetRole) {
+        if (targetRole == null) {
+            throw AuthorizationException.forbidden();
+        }
+        if (isOrganizationAdmin(actorId, organizationId)) {
+            return;
+        }
+        if (targetRole == BusinessRole.BUSINESS_ADMIN) {
+            throw AuthorizationException.forbidden();
+        }
+        businessUserAssignmentRepository
+                .findActiveRole(organizationId, actorId, businessId)
+                .filter(r -> r == BusinessRole.BUSINESS_ADMIN)
+                .orElseThrow(AuthorizationException::forbidden);
     }
 
     public void requireBusinessRead(UUID userId, UUID organizationId, UUID businessId) {

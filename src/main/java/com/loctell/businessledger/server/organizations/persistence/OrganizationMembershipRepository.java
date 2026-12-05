@@ -51,6 +51,29 @@ public class OrganizationMembershipRepository {
                 .list();
     }
 
+    public List<MemberSummaryRow> listActiveMemberSummaries(UUID organizationId) {
+        return jdbc.sql(
+                        """
+                        SELECT m.user_id, u.display_name, u.login_email, m.org_role
+                        FROM app.organization_membership m
+                        JOIN app.app_user u ON u.id = m.user_id
+                        JOIN app.organization o ON o.id = m.organization_id
+                        WHERE m.organization_id = :organizationId
+                          AND m.status = 'ACTIVE'
+                          AND o.status = 'ACTIVE'
+                          AND u.status = 'ACTIVE'
+                        ORDER BY u.display_name, m.user_id
+                        """)
+                .param("organizationId", organizationId)
+                .query((rs, rowNum) ->
+                        new MemberSummaryRow(
+                                rs.getObject("user_id", UUID.class),
+                                rs.getString("display_name"),
+                                rs.getString("login_email"),
+                                OrgRole.valueOf(rs.getString("org_role"))))
+                .list();
+    }
+
     public MembershipRow insert(
             UUID organizationId, UUID userId, OrgRole orgRole, MembershipStatus status) {
         return jdbc.sql(
@@ -66,4 +89,6 @@ public class OrganizationMembershipRepository {
                 .query(MembershipRowMapper.INSERT)
                 .single();
     }
+
+    public record MemberSummaryRow(UUID userId, String displayName, String loginEmail, OrgRole orgRole) {}
 }

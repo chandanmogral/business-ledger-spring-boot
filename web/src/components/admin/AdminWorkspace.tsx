@@ -1,0 +1,638 @@
+/* eslint-disable react-hooks/set-state-in-effect -- admin scope reload */
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useShellScope } from "@/components/shell/ShellScopeProvider";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { adminWriteJson, fetchAdminJson } from "@/lib/client/admin-fetch";
+import { ScopeContextBanner } from "@/components/financial/ScopeContextBanner";
+import styles from "@/components/financial/FinancialLayout.module.css";
+
+type ManagedBusiness = { businessId: string; name: string; status: string };
+type Member = { userId: string; displayName: string; loginEmail: string; orgRole: string };
+type Assignment = {
+  businessId: string;
+  userId: string;
+  displayName: string;
+  loginEmail: string;
+  businessRole: string;
+  assignedAt: string;
+};
+type Invitation = {
+  id: string;
+  inviteeEmail: string;
+  inviteeDisplayName: string;
+  proposedRole: string;
+  expiresAt: string;
+  createdAt: string;
+  deliveryStatus: string;
+};
+type GlAccountRow = { id: string; code: string; name: string; accountType: string };
+
+const TABS = ["Businesses", "Team access", "Invitations", "Ledger setup"] as const;
+type Tab = (typeof TABS)[number];
+
+function hasCap(capabilities: string[], token: string): boolean {
+  return capabilities.includes(token);
+}
+
+function invitationAcceptUrl(token: string): string {
+  return `${window.location.origin}/invite/accept#t=${encodeURIComponent(token)}`;
+}
+
+export function AdminWorkspace() {
+  const router = useRouter();
+  const { organizationId, businessIds, scopeStatus, capabilities, accessContext } = useShellScope();
+  const scope = useMemo(() => ({ organizationId, businessIds }), [organizationId, businessIds]);
+  const orgName = accessContext.organizations.find((o) => o.organizationId === organizationId)?.name ?? "Organization";
+
+  const canOrgAdmin = hasCap(capabilities, "admin.organization");
+  const canBusinessAdmin = hasCap(capabilities, "admin.business");
+  const canInvitations = hasCap(capabilities, "admin.invitations");
+
+  const [tab, setTab] = useState<Tab>("Businesses");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [businesses, setBusinesses] = useState<ManagedBusiness[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [accounts, setAccounts] = useState<GlAccountRow[]>([]);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const [newBusinessName, setNewBusinessName] = useState("");
+  const [renameId, setRenameId] = useState("");
+  const [renameName, setRenameName] = useState("");
+  const [assignBusinessId, setAssignBusinessId] = useState("");
+  const [assignUserId, setAssignUserId] = useState("");
+  const [assignRole, setAssignRole] = useState("LEDGER_VIEWER");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteRole, setInviteRole] = useState<"MEMBER" | "ORG_ADMIN">("MEMBER");
+  const [oneTimeLink, setOneTimeLink] = useState<string | null>(null);
+
+  const [ledgerBusinessId, setLedgerBusinessId] = useState("");
+  const [ledgerName, setLedgerName] = useState("");
+  const [ledgerDirection, setLedgerDirection] = useState<"RECEIVABLE" | "PAYABLE">("RECEIVABLE");
+  const [ledgerBankId, setLedgerBankId] = useState("");
+  const [ledgerPrimaryId, setLedgerPrimaryId] = useState("");
+  const [ledgerSalesId, setLedgerSalesId] = useState("");
+  const [ledgerExpenseId, setLedgerExpenseId] = useState("");
+
+  const refreshAfterMutation = useCallback(() => {
+    router.refresh();
+  }, [router]);
+
+  const reload = useCallback(async () => {
+    if (scopeStatus !== "ok" || !organizationId) {
+      setLoading(scopeStatus === "loading");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    const biz = await fetchAdminJson<ManagedBusiness[]>("/api/bff/admin/businesses/managed", scope);
+    if (!biz.ok) {
+      setError(
+        biz.status === 403
+          ? "You do not have permission to administer this organization."
+          : "Could not load administration data.",
+      );
+      setLoading(false);
+      return;
+    }
+    setBusinesses(biz.data);
+    const team = await fetchAdminJson<Assignment[]>("/api/bff/admin/assignments", scope);
+    if (team.ok) setAssignments(team.data);
+    const mem = await fetchAdminJson<Member[]>("/api/bff/admin/members", scope);
+    if (mem.ok) setMembers(mem.data);
+    if (canInvitations) {
+      const inv = await fetchAdminJson<Invitation[]>("/api/bff/admin/invitations", scope);
+      if (inv.ok) setInvitations(inv.data);
+    }
+    if (canBusinessAdmin || canOrgAdmin) {
+      const acc = await fetchAdminJson<GlAccountRow[]>("/api/bff/admin/accounts?status=ACTIVE", scope);
+      if (acc.ok) setAccounts(acc.data);
+    }
+    setLoading(false);
+  }, [canBusinessAdmin, canInvitations, canOrgAdmin, organizationId, scope, scopeStatus]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  if (scopeStatus === "forbidden") {
+    return <EmptyState title="Access denied" description="Choose an organization you can administer." />;
+  }
+
+  if (!canOrgAdmin && !canBusinessAdmin && !canInvitations) {
+    return (
+      <EmptyState
+        title="No administration access"
+        description="The server did not grant administration capabilities for this scope."
+      />
+    );
+  }
+
+  async function createBusiness() {
+    if (!newBusinessName.trim()) return;
+    const result = await adminWriteJson("/api/bff/admin/businesses", scope, "POST", { name: newBusinessName.trim() });
+    if (!result.ok) {
+      setError("Could not create business.");
+      return;
+    }
+    setNewBusinessName("");
+    setSuccess("Business created.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  async function renameBusiness() {
+    if (!renameId || !renameName.trim()) return;
+    const result = await adminWriteJson(`/api/bff/admin/businesses/${renameId}`, scope, "PATCH", {
+      name: renameName.trim(),
+    });
+    if (!result.ok) {
+      setError("Could not update business.");
+      return;
+    }
+    setSuccess("Business updated.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  async function archiveBusiness(businessId: string, name: string) {
+    const ok = window.confirm(
+      `Archive "${name}"? Historical ledgers and journal entries stay available, but active access to this business ends for assigned users.`,
+    );
+    if (!ok) return;
+    const result = await adminWriteJson(`/api/bff/admin/businesses/${businessId}`, scope, "PATCH", {
+      archive: true,
+      archiveReason: "Archived from administration workspace",
+    });
+    if (!result.ok) {
+      setError("Could not archive business.");
+      return;
+    }
+    setSuccess("Business archived.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  async function assignUser() {
+    if (!assignBusinessId || !assignUserId) return;
+    const result = await adminWriteJson(
+      `/api/bff/admin/businesses/${assignBusinessId}/assignments`,
+      scope,
+      "POST",
+      { userId: assignUserId, businessRole: assignRole },
+    );
+    if (!result.ok) {
+      setError("Could not assign user.");
+      return;
+    }
+    setSuccess("Assignment saved.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  async function revokeAssignment(businessId: string, userId: string, label: string) {
+    const ok = window.confirm(
+      `Revoke access for ${label}? They will lose business-scoped ledger and report access immediately.`,
+    );
+    if (!ok) return;
+    const result = await adminWriteJson(
+      `/api/bff/admin/businesses/${businessId}/assignments/${userId}/revoke`,
+      scope,
+      "POST",
+      { reason: "Revoked from administration workspace" },
+    );
+    if (!result.ok) {
+      setError("Could not revoke assignment.");
+      return;
+    }
+    setSuccess("Assignment revoked.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  async function createInvitation() {
+    if (!inviteEmail.trim() || !inviteName.trim()) return;
+    const result = await adminWriteJson<{ invitationToken: string }>("/api/bff/admin/invitations", scope, "POST", {
+      inviteeEmail: inviteEmail.trim(),
+      inviteeDisplayName: inviteName.trim(),
+      proposedRole: inviteRole,
+    });
+    if (!result.ok) {
+      setError("Could not create invitation.");
+      return;
+    }
+    setOneTimeLink(invitationAcceptUrl(result.data.invitationToken));
+    setInviteEmail("");
+    setInviteName("");
+    setSuccess("Invitation created. Copy the one-time link now — it will not be shown again.");
+    void reload();
+  }
+
+  async function revokeInvitation(invitationId: string, email: string) {
+    const ok = window.confirm(`Revoke invitation for ${email}?`);
+    if (!ok) return;
+    const result = await adminWriteJson(`/api/bff/admin/invitations/${invitationId}/revoke`, scope, "POST", {});
+    if (!result.ok) {
+      setError("Could not revoke invitation.");
+      return;
+    }
+    void reload();
+  }
+
+  async function createLedger() {
+    if (!ledgerBusinessId || !ledgerName.trim() || !ledgerBankId || !ledgerPrimaryId) return;
+    const roleAccounts: Record<string, string> = { PRIMARY: ledgerPrimaryId };
+    if (ledgerDirection === "RECEIVABLE") {
+      roleAccounts.SALES = ledgerSalesId || ledgerPrimaryId;
+    } else {
+      roleAccounts.EXPENSE = ledgerExpenseId || ledgerPrimaryId;
+    }
+    roleAccounts.OPENING_BALANCE = ledgerPrimaryId;
+    roleAccounts.CLEARING = ledgerPrimaryId;
+    const result = await adminWriteJson(
+      "/api/bff/admin/ledgers",
+      scope,
+      "POST",
+      {
+        businessId: ledgerBusinessId,
+        displayName: ledgerName.trim(),
+        direction: ledgerDirection,
+        orgBankAccountId: ledgerBankId,
+        roleAccounts,
+      },
+      { idempotencyKey: crypto.randomUUID() },
+    );
+    if (!result.ok) {
+      setError("Could not create ledger.");
+      return;
+    }
+    setSuccess("Ledger created for the selected business.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  const activeBusinesses = businesses.filter((b) => b.status === "ACTIVE");
+
+  return (
+    <div className={styles.page}>
+      <header>
+        <h1 className={styles.heading}>Administration</h1>
+        <p className={styles.subheading}>
+          Organization: <strong>{orgName}</strong>. Organization-wide actions are separate from business-scoped team and
+          ledger setup.
+        </p>
+      </header>
+      <ScopeContextBanner />
+      <div className={styles.actions} role="tablist" aria-label="Administration sections">
+        {TABS.map((label) => {
+          const disabled =
+            (label === "Invitations" && !canInvitations) ||
+            (label === "Businesses" && !canOrgAdmin && !canBusinessAdmin) ||
+            (label === "Team access" && !canOrgAdmin && !canBusinessAdmin) ||
+            (label === "Ledger setup" && !canOrgAdmin && !canBusinessAdmin);
+          if (disabled) return null;
+          return (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={tab === label}
+              className={tab === label ? styles.primaryButton : styles.secondaryButton}
+              onClick={() => setTab(label)}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {loading && <div className={styles.skeleton} aria-busy="true" aria-label="Loading administration data" />}
+      {error && (
+        <div className={styles.errorBox} role="alert">
+          <p>{error}</p>
+        </div>
+      )}
+      {success && (
+        <div className={styles.contextBanner} role="status">
+          <p>{success}</p>
+        </div>
+      )}
+      {!loading && tab === "Businesses" && (
+        <section aria-labelledby="admin-businesses-heading">
+          <h2 id="admin-businesses-heading" className={styles.heading}>
+            Businesses
+          </h2>
+          {canOrgAdmin && (
+            <div className={styles.toolbar}>
+              <div className={styles.field}>
+                <label htmlFor="new-business-name">New business name</label>
+                <input id="new-business-name" value={newBusinessName} onChange={(e) => setNewBusinessName(e.target.value)} />
+              </div>
+              <button type="button" className={styles.primaryButton} onClick={() => void createBusiness()}>
+                Create business
+              </button>
+            </div>
+          )}
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {businesses.map((b) => (
+                  <tr key={b.businessId}>
+                    <td>{b.name}</td>
+                    <td>{b.status}</td>
+                    <td>
+                      {b.status === "ACTIVE" && (canOrgAdmin || canBusinessAdmin) && (
+                        <div className={styles.actions}>
+                          <button
+                            type="button"
+                            className={styles.secondaryButton}
+                            onClick={() => {
+                              setRenameId(b.businessId);
+                              setRenameName(b.name);
+                            }}
+                          >
+                            Rename
+                          </button>
+                          {canOrgAdmin && (
+                            <button
+                              type="button"
+                              className={styles.secondaryButton}
+                              onClick={() => void archiveBusiness(b.businessId, b.name)}
+                            >
+                              Archive
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {renameId && (
+            <div className={styles.toolbar}>
+              <div className={styles.field}>
+                <label htmlFor="rename-business">Rename business</label>
+                <input id="rename-business" value={renameName} onChange={(e) => setRenameName(e.target.value)} />
+              </div>
+              <button type="button" className={styles.primaryButton} onClick={() => void renameBusiness()}>
+                Save name
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {!loading && tab === "Team access" && (
+        <section aria-labelledby="admin-team-heading">
+          <h2 id="admin-team-heading" className={styles.heading}>
+            Team &amp; access
+          </h2>
+          <div className={styles.toolbar}>
+            <div className={styles.field}>
+              <label htmlFor="assign-business">Business</label>
+              <select id="assign-business" value={assignBusinessId} onChange={(e) => setAssignBusinessId(e.target.value)}>
+                <option value="">Select business</option>
+                {activeBusinesses.map((b) => (
+                  <option key={b.businessId} value={b.businessId}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="assign-member">Member</label>
+              <select id="assign-member" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)}>
+                <option value="">Select member</option>
+                {members.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.displayName} ({m.loginEmail})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="assign-role">Business role</label>
+              <select id="assign-role" value={assignRole} onChange={(e) => setAssignRole(e.target.value)}>
+                {canOrgAdmin && <option value="BUSINESS_ADMIN">BUSINESS_ADMIN</option>}
+                <option value="LEDGER_LOGGER">LEDGER_LOGGER</option>
+                <option value="LEDGER_VIEWER">LEDGER_VIEWER</option>
+              </select>
+            </div>
+            <button type="button" className={styles.primaryButton} onClick={() => void assignUser()}>
+              Assign
+            </button>
+          </div>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Person</th>
+                  <th scope="col">Business</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assignments.map((row) => {
+                  const businessName = businesses.find((b) => b.businessId === row.businessId)?.name ?? row.businessId;
+                  return (
+                    <tr key={`${row.businessId}-${row.userId}`}>
+                      <td>
+                        {row.displayName} ({row.loginEmail})
+                      </td>
+                      <td>{businessName}</td>
+                      <td>{row.businessRole}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          onClick={() => void revokeAssignment(row.businessId, row.userId, row.displayName)}
+                        >
+                          Revoke
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {!loading && tab === "Invitations" && canInvitations && (
+        <section aria-labelledby="admin-invites-heading">
+          <h2 id="admin-invites-heading" className={styles.heading}>
+            Organization invitations
+          </h2>
+          <p className={styles.subheading}>Invitations join the organization; assign businesses after onboarding.</p>
+          <div className={styles.toolbar}>
+            <div className={styles.field}>
+              <label htmlFor="invite-email">Email</label>
+              <input id="invite-email" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="invite-name">Display name</label>
+              <input id="invite-name" value={inviteName} onChange={(e) => setInviteName(e.target.value)} />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="invite-role">Organization role</label>
+              <select
+                id="invite-role"
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as "MEMBER" | "ORG_ADMIN")}
+              >
+                <option value="MEMBER">MEMBER</option>
+                <option value="ORG_ADMIN">ORG_ADMIN</option>
+              </select>
+            </div>
+            <button type="button" className={styles.primaryButton} onClick={() => void createInvitation()}>
+              Send invitation
+            </button>
+          </div>
+          {oneTimeLink && (
+            <div className={styles.toolbar}>
+              <div className={styles.field} style={{ minWidth: "20rem" }}>
+                <label htmlFor="invite-link">One-time acceptance link (copy now)</label>
+                <input id="invite-link" readOnly value={oneTimeLink} onFocus={(e) => e.target.select()} />
+              </div>
+            </div>
+          )}
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Invitee</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Delivery</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invitations.map((inv) => (
+                  <tr key={inv.id}>
+                    <td>
+                      {inv.inviteeDisplayName} ({inv.inviteeEmail})
+                    </td>
+                    <td>{inv.proposedRole}</td>
+                    <td>{inv.deliveryStatus}</td>
+                    <td>{new Date(inv.expiresAt).toLocaleString()}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        onClick={() => void revokeInvitation(inv.id, inv.inviteeEmail)}
+                      >
+                        Revoke
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {!loading && tab === "Ledger setup" && (
+        <section aria-labelledby="admin-ledger-heading">
+          <h2 id="admin-ledger-heading" className={styles.heading}>
+            Ledger setup
+          </h2>
+          <p className={styles.subheading}>Creates a ledger bound to the selected business ID (not the ledger ID).</p>
+          <div className={styles.toolbar}>
+            <div className={styles.field}>
+              <label htmlFor="ledger-business">Business</label>
+              <select id="ledger-business" value={ledgerBusinessId} onChange={(e) => setLedgerBusinessId(e.target.value)}>
+                <option value="">Select business</option>
+                {activeBusinesses.map((b) => (
+                  <option key={b.businessId} value={b.businessId}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ledger-name">Display name</label>
+              <input id="ledger-name" value={ledgerName} onChange={(e) => setLedgerName(e.target.value)} />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ledger-direction">Direction</label>
+              <select
+                id="ledger-direction"
+                value={ledgerDirection}
+                onChange={(e) => setLedgerDirection(e.target.value as "RECEIVABLE" | "PAYABLE")}
+              >
+                <option value="RECEIVABLE">RECEIVABLE</option>
+                <option value="PAYABLE">PAYABLE</option>
+              </select>
+            </div>
+          </div>
+          <div className={styles.toolbar}>
+            <div className={styles.field}>
+              <label htmlFor="ledger-bank">Organization bank account</label>
+              <select id="ledger-bank" value={ledgerBankId} onChange={(e) => setLedgerBankId(e.target.value)}>
+                <option value="">Select account</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} — {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ledger-primary">PRIMARY role account</label>
+              <select id="ledger-primary" value={ledgerPrimaryId} onChange={(e) => setLedgerPrimaryId(e.target.value)}>
+                <option value="">Select account</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} — {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className={styles.toolbar}>
+            <div className={styles.field}>
+              <label htmlFor="ledger-sales">SALES (receivable)</label>
+              <select id="ledger-sales" value={ledgerSalesId} onChange={(e) => setLedgerSalesId(e.target.value)}>
+                <option value="">Use PRIMARY</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ledger-expense">EXPENSE (payable)</label>
+              <select id="ledger-expense" value={ledgerExpenseId} onChange={(e) => setLedgerExpenseId(e.target.value)}>
+                <option value="">Use PRIMARY</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="button" className={styles.primaryButton} onClick={() => void createLedger()}>
+              Create ledger
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

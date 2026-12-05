@@ -68,6 +68,21 @@ public class NotificationOutboxRepository {
                 .optional();
     }
 
+  /** Safe delivery status for invitation list APIs (no payload). */
+    public Optional<String> findInvitationDeliveryStatus(UUID invitationId) {
+        return findStatusByIdempotencyKey(invitationIdempotencyKey(invitationId))
+                .map(NotificationOutboxRepository::toPublicDeliveryStatus);
+    }
+
+    private static String toPublicDeliveryStatus(String outboxStatus) {
+        return switch (outboxStatus) {
+            case "SENT", "COMPLETED" -> "SENT";
+            case "PROCESSING" -> "PROCESSING";
+            case "FAILED" -> "FAILED";
+            default -> "PENDING";
+        };
+    }
+
     public int recoverStaleProcessing(long leaseSeconds) {
         return jdbc.sql(
                         """

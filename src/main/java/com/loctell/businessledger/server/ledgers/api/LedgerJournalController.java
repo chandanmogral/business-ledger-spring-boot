@@ -70,6 +70,7 @@ public class LedgerJournalController {
                 ledgerJournalService.createLedger(
                         currentUserProvider.requireUserId(),
                         organizationId,
+                        body.businessId(),
                         body.displayName(),
                         body.businessLabel(),
                         body.direction(),
@@ -189,6 +190,7 @@ public class LedgerJournalController {
     }
 
     public record CreateLedgerRequest(
+            UUID businessId,
             @NotBlank String displayName,
             String businessLabel,
             @NotNull LedgerDirection direction,

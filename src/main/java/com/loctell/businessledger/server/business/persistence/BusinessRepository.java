@@ -30,6 +30,58 @@ public class BusinessRepository {
                 .optional();
     }
 
+    public UUID insert(UUID organizationId, String name) {
+        return jdbc.sql(
+                        """
+                        INSERT INTO app.business (organization_id, name, status)
+                        VALUES (:organizationId, :name, 'ACTIVE')
+                        RETURNING id
+                        """)
+                .param("organizationId", organizationId)
+                .param("name", name.trim())
+                .query(UUID.class)
+                .single();
+    }
+
+    public boolean updateName(UUID organizationId, UUID businessId, String name) {
+        return jdbc.sql(
+                        """
+                        UPDATE app.business
+                        SET name = :name, updated_at = NOW()
+                        WHERE organization_id = :organizationId AND id = :businessId
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("name", name.trim())
+                .update() == 1;
+    }
+
+    public boolean updateStatus(UUID organizationId, UUID businessId, BusinessStatus status) {
+        return jdbc.sql(
+                        """
+                        UPDATE app.business
+                        SET status = :status, updated_at = NOW()
+                        WHERE organization_id = :organizationId AND id = :businessId
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("status", status.name())
+                .update() == 1;
+    }
+
+    public List<BusinessRow> listAllForOrganization(UUID organizationId) {
+        return jdbc.sql(
+                        """
+                        SELECT id, organization_id, name, status
+                        FROM app.business
+                        WHERE organization_id = :organizationId
+                        ORDER BY status ASC, name ASC, id ASC
+                        """)
+                .param("organizationId", organizationId)
+                .query((rs, rowNum) -> mapRow(rs))
+                .list();
+    }
+
     public List<BusinessRow> listActiveForOrganization(UUID organizationId) {
         return jdbc.sql(
                         """

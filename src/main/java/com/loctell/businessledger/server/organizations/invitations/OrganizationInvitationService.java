@@ -113,7 +113,10 @@ public class OrganizationInvitationService {
                         inv.inviteeDisplayName(),
                         inv.proposedOrgRole(),
                         inv.expiresAt(),
-                        inv.createdAt()))
+                        inv.createdAt(),
+                        outboxRepository
+                                .findInvitationDeliveryStatus(inv.id())
+                                .orElse("PENDING")))
                 .toList();
     }
 
@@ -163,7 +166,8 @@ public class OrganizationInvitationService {
             String inviteeDisplayName,
             OrgRole proposedRole,
             java.time.Instant expiresAt,
-            java.time.Instant createdAt) {}
+            java.time.Instant createdAt,
+            String deliveryStatus) {}
 
     public static final class InvitationOutboxReadyEvent {}
 }
