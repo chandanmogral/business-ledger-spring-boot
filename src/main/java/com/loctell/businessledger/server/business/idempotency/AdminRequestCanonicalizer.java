@@ -1,0 +1,67 @@
+package com.loctell.businessledger.server.business.idempotency;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+
+public final class AdminRequestCanonicalizer {
+
+    private AdminRequestCanonicalizer() {}
+
+    public static byte[] businessDigest(UUID organizationId, String name) {
+        return sha256("CREATE_BUSINESS|" + organizationId + "|" + len(name));
+    }
+
+    public static byte[] ledgerDigest(
+            UUID organizationId,
+            UUID businessId,
+            String displayName,
+            String businessLabel,
+            String direction,
+            UUID orgBankAccountId,
+            Map<String, UUID> roleAccounts) {
+        StringBuilder canonical = new StringBuilder();
+        canonical.append("CREATE_LEDGER|").append(organizationId).append('|');
+        canonical.append(businessId).append('|');
+        canonical.append(len(displayName)).append('|');
+        canonical.append(len(businessLabel)).append('|');
+        canonical.append(len(direction)).append('|');
+        canonical.append(orgBankAccountId).append('|');
+        TreeMap<String, UUID> sorted = new TreeMap<>();
+        if (roleAccounts != null) {
+            roleAccounts.forEach((role, accountId) -> sorted.put(role == null ? "" : role.trim(), accountId));
+        }
+        canonical.append(sorted.size()).append('|');
+        sorted.forEach((role, accountId) -> canonical.append(len(role)).append(':').append(accountId).append(';'));
+        return sha256(canonical.toString());
+    }
+
+    public static byte[] invitationDigest(UUID organizationId, String email, String displayName, String role) {
+        String normalizedEmail = email == null ? "" : email.trim().toLowerCase();
+        return sha256(
+                "CREATE_INVITATION|"
+                        + organizationId
+                        + '|'
+                        + len(normalizedEmail)
+                        + '|'
+                        + len(displayName)
+                        + '|'
+                        + len(role));
+    }
+
+    private static String len(String value) {
+        String text = value == null ? "" : value.trim();
+        return text.length() + ":" + text;
+    }
+
+    private static byte[] sha256(String payload) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(payload.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+}

@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { deriveEffectiveCapabilities } from "@/lib/scope-capabilities";
 import {
   NO_STORE_HEADERS,
-  organizationPath,
   requireBffFinancialAuth,
   springFinancialGet,
   type BffFinancialAuth,
@@ -29,6 +28,11 @@ export function hasOrgAdminCapabilities(capabilities: string[]): boolean {
 
 export function hasInvitationAdminCapabilities(capabilities: string[]): boolean {
   return capabilities.includes("admin.invitations");
+}
+
+export function businessInCallerScope(auth: BffAdminAuth, businessId: string): boolean {
+  const org = auth.accessContext.organizations.find((row) => row.organizationId === auth.scope.organizationId);
+  return Boolean(org?.businesses.some((business) => business.businessId === businessId));
 }
 
 export async function requireBffAdminAuth(request: Request): Promise<BffAdminAuth | NextResponse> {
@@ -122,6 +126,15 @@ export async function springAdminJson(
   }
   if (response.status === 403) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+  if (response.status === 409) {
+    return NextResponse.json(
+      { error: "Conflict", code: "idempotency_conflict" },
+      { status: 409, headers: NO_STORE_HEADERS },
+    );
+  }
+  if (response.status === 400) {
+    return NextResponse.json({ error: "Validation failed" }, { status: 400, headers: NO_STORE_HEADERS });
   }
   if (!response.ok) {
     return NextResponse.json({ error: "Upstream error" }, { status: response.status === 400 ? 400 : 502, headers: NO_STORE_HEADERS });

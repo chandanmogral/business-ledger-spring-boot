@@ -1,6 +1,10 @@
 package com.loctell.businessledger.server.organizations.invitations;
 
 import com.loctell.businessledger.server.audit.persistence.AuditEventRepository;
+import com.loctell.businessledger.server.business.idempotency.AdminRequestCanonicalizer;
+import com.loctell.businessledger.server.business.idempotency.AdminWriteIdempotencyGuard;
+import com.loctell.businessledger.server.business.idempotency.AdminWriteOperation;
+import com.loctell.businessledger.server.ledger.idempotency.IdempotencyConflictException;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
 import com.loctell.businessledger.server.organizations.domain.OrganizationStatus;
@@ -9,8 +13,12 @@ import com.loctell.businessledger.server.organizations.invitations.persistence.O
 import com.loctell.businessledger.server.organizations.persistence.OrganizationRepository;
 import com.loctell.businessledger.server.notification.persistence.NotificationOutboxRepository;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliveryCipher;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliveryDecryptionException;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliveryKeyMaterial;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliverySecretRepository;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationIdempotencyReplayRepository;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationReplayCipher;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationReplaySecretCleanup;
 import com.loctell.businessledger.server.shared.config.InvitationProperties;
 import com.loctell.businessledger.server.shared.security.TokenHashing;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,6 +44,10 @@ public class OrganizationInvitationService {
     private final InvitationDeliveryCipher deliveryCipher;
     private final InvitationDeliverySecretRepository deliverySecretRepository;
     private final InvitationDeliveryKeyMaterial deliveryKeyMaterial;
+    private final InvitationIdempotencyReplayRepository replayRepository;
+    private final InvitationReplayCipher replayCipher;
+    private final InvitationReplaySecretCleanup replaySecretCleanup;
+    private final AdminWriteIdempotencyGuard idempotencyGuard;
 
     public OrganizationInvitationService(
             AuthorizationService authorizationService,
@@ -47,7 +59,11 @@ public class OrganizationInvitationService {
             ApplicationEventPublisher eventPublisher,
             InvitationDeliveryCipher deliveryCipher,
             InvitationDeliverySecretRepository deliverySecretRepository,
-            InvitationDeliveryKeyMaterial deliveryKeyMaterial) {
+            InvitationDeliveryKeyMaterial deliveryKeyMaterial,
+            InvitationIdempotencyReplayRepository replayRepository,
+            InvitationReplayCipher replayCipher,
+            InvitationReplaySecretCleanup replaySecretCleanup,
+            AdminWriteIdempotencyGuard idempotencyGuard) {
         this.authorizationService = authorizationService;
         this.invitationRepository = invitationRepository;
         this.organizationRepository = organizationRepository;
@@ -58,10 +74,85 @@ public class OrganizationInvitationService {
         this.deliveryCipher = deliveryCipher;
         this.deliverySecretRepository = deliverySecretRepository;
         this.deliveryKeyMaterial = deliveryKeyMaterial;
+        this.replayRepository = replayRepository;
+        this.replayCipher = replayCipher;
+        this.replaySecretCleanup = replaySecretCleanup;
+        this.idempotencyGuard = idempotencyGuard;
     }
 
     @Transactional
     public CreatedInvitation createInvitation(
+            UUID callerId, UUID organizationId, String inviteeEmail, String displayName, OrgRole proposedRole) {
+        return createInvitation(callerId, organizationId, inviteeEmail, displayName, proposedRole, null);
+    }
+
+    @Transactional
+    public CreatedInvitation createInvitation(
+            UUID callerId,
+            UUID organizationId,
+            String inviteeEmail,
+            String displayName,
+            OrgRole proposedRole,
+            String idempotencyKey) {
+        authorizationService.requireOrganizationAdmin(callerId, organizationId);
+        ensureAssignableRole(proposedRole);
+        organizationRepository.lockById(organizationId);
+        byte[] digest =
+                AdminRequestCanonicalizer.invitationDigest(
+                        organizationId, inviteeEmail, displayName, proposedRole.name());
+        var replay =
+                idempotencyGuard.matchingResult(
+                        organizationId, idempotencyKey, AdminWriteOperation.CREATE_INVITATION, digest);
+        if (replay.isPresent()) {
+            return replayInvitation(organizationId, replay.get(), idempotencyKey);
+        }
+        CreatedInvitation created = insertInvitation(callerId, organizationId, inviteeEmail, displayName, proposedRole);
+        UUID resultId =
+                idempotencyGuard.registerOrReplay(
+                        organizationId,
+                        idempotencyKey,
+                        AdminWriteOperation.CREATE_INVITATION,
+                        digest,
+                        created.invitation().id());
+        if (!resultId.equals(created.invitation().id())) {
+            return replayInvitation(organizationId, resultId, idempotencyKey);
+        }
+        storeReplaySecret(organizationId, idempotencyKey, created);
+        return created;
+    }
+
+    private void storeReplaySecret(UUID organizationId, String idempotencyKey, CreatedInvitation created) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return;
+        }
+        String keyId = replayCipher.activeKeyId();
+        byte[] ciphertext =
+                replayCipher.encrypt(created.invitationToken(), organizationId, created.invitation().id(), idempotencyKey);
+        replayRepository.insert(created.invitation().id(), organizationId, idempotencyKey, keyId, ciphertext);
+    }
+
+    private CreatedInvitation replayInvitation(UUID organizationId, UUID invitationId, String idempotencyKey) {
+        OrganizationInvitation invitation =
+                invitationRepository.findById(invitationId).orElseThrow(IdempotencyConflictException::new);
+        if (!invitation.organizationId().equals(organizationId) || !invitation.isUsable()) {
+            replaySecretCleanup.delete(invitationId);
+            throw new IdempotencyConflictException();
+        }
+        var replay = replayRepository.findByInvitationId(invitationId).orElseThrow(IdempotencyConflictException::new);
+        if (!replay.organizationId().equals(organizationId) || !idempotencyKey.equals(replay.idempotencyKey())) {
+            throw new IdempotencyConflictException();
+        }
+        try {
+            String token =
+                    replayCipher.decrypt(
+                            replay.ciphertext(), replay.keyId(), organizationId, invitationId, idempotencyKey);
+            return new CreatedInvitation(invitation, token);
+        } catch (InvitationDeliveryDecryptionException e) {
+            throw new IdempotencyConflictException();
+        }
+    }
+
+    private CreatedInvitation insertInvitation(
             UUID callerId, UUID organizationId, String inviteeEmail, String displayName, OrgRole proposedRole) {
         authorizationService.requireOrganizationAdmin(callerId, organizationId);
         ensureAssignableRole(proposedRole);
@@ -76,6 +167,12 @@ public class OrganizationInvitationService {
         }
         String rawToken = TokenHashing.newOpaqueToken();
         Instant expiresAt = Instant.now().plus(invitationProperties.defaultTtl());
+        for (UUID supersededId :
+                invitationRepository.revokePendingForEmail(organizationId, inviteeEmail, Instant.now())) {
+            deliverySecretRepository.deleteByInvitationId(supersededId);
+            replayRepository.deleteByInvitationId(supersededId);
+            outboxRepository.cancelPendingInvitation(supersededId, "superseded by new invitation");
+        }
         OrganizationInvitation invitation = invitationRepository.insert(
                 organizationId,
                 inviteeEmail,
@@ -84,12 +181,6 @@ public class OrganizationInvitationService {
                 callerId,
                 TokenHashing.hashToken(rawToken),
                 expiresAt);
-        for (UUID supersededId :
-                invitationRepository.revokeOtherPendingForEmail(
-                        organizationId, invitation.inviteeEmail(), invitation.id(), Instant.now())) {
-            deliverySecretRepository.deleteByInvitationId(supersededId);
-            outboxRepository.cancelPendingInvitation(supersededId, "superseded by new invitation");
-        }
         String keyId = deliveryKeyMaterial.activeKeyId();
         deliverySecretRepository.insert(invitation.id(), keyId, deliveryCipher.encrypt(rawToken));
         outboxRepository.enqueueInvitationCreated(invitation.id(), invitation.inviteeEmail(), org.name());
@@ -128,6 +219,7 @@ public class OrganizationInvitationService {
             throw InvitationException.failed();
         }
         deliverySecretRepository.deleteByInvitationId(invitationId);
+        replayRepository.deleteByInvitationId(invitationId);
         outboxRepository.cancelPendingInvitation(invitationId, "invitation revoked");
         auditEventRepository.record(
                 callerId, organizationId, "ORG_INVITATION_REVOKED", "organization_invitation", invitationId.toString(), null);

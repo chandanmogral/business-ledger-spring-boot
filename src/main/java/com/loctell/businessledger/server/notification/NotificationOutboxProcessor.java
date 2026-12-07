@@ -7,6 +7,7 @@ import com.loctell.businessledger.server.organizations.invitations.delivery.Invi
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliveryCipher;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliveryDecryptionException;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliverySecretRepository;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationIdempotencyReplayRepository;
 import com.loctell.businessledger.server.organizations.invitations.domain.InvitationStatus;
 import com.loctell.businessledger.server.organizations.invitations.domain.OrganizationInvitation;
 import com.loctell.businessledger.server.organizations.invitations.persistence.OrganizationInvitationRepository;
@@ -27,6 +28,7 @@ public class NotificationOutboxProcessor {
     private final NotificationOutboxRepository outboxRepository;
     private final OrganizationInvitationRepository invitationRepository;
     private final InvitationDeliverySecretRepository secretRepository;
+    private final InvitationIdempotencyReplayRepository replayRepository;
     private final InvitationDeliveryCipher cipher;
     private final InvitationAcceptUrlBuilder acceptUrlBuilder;
     private final EmailDeliveryGateway emailDeliveryGateway;
@@ -38,6 +40,7 @@ public class NotificationOutboxProcessor {
             NotificationOutboxRepository outboxRepository,
             OrganizationInvitationRepository invitationRepository,
             InvitationDeliverySecretRepository secretRepository,
+            InvitationIdempotencyReplayRepository replayRepository,
             InvitationDeliveryCipher cipher,
             InvitationAcceptUrlBuilder acceptUrlBuilder,
             EmailDeliveryGateway emailDeliveryGateway,
@@ -47,6 +50,7 @@ public class NotificationOutboxProcessor {
         this.outboxRepository = outboxRepository;
         this.invitationRepository = invitationRepository;
         this.secretRepository = secretRepository;
+        this.replayRepository = replayRepository;
         this.cipher = cipher;
         this.acceptUrlBuilder = acceptUrlBuilder;
         this.emailDeliveryGateway = emailDeliveryGateway;
@@ -99,6 +103,7 @@ public class NotificationOutboxProcessor {
         if (plan.terminal()) {
             if (plan.invitationId() != null) {
                 secretRepository.deleteByInvitationId(plan.invitationId());
+                replayRepository.deleteByInvitationId(plan.invitationId());
             }
             outboxRepository.markCancelled(outboxId, plan.terminalReason());
             return;

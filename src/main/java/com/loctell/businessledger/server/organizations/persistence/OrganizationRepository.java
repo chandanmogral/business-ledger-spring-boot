@@ -16,6 +16,13 @@ public class OrganizationRepository {
         this.jdbc = jdbc;
     }
 
+    public void lockById(UUID id) {
+        jdbc.sql("SELECT id FROM app.organization WHERE id = :id FOR UPDATE")
+                .param("id", id)
+                .query(UUID.class)
+                .optional();
+    }
+
     public Optional<OrganizationSummary> findById(UUID id) {
         return jdbc.sql(
                         """

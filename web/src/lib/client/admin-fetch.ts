@@ -44,13 +44,18 @@ export async function adminWriteJson<T>(
   if (options?.idempotencyKey) {
     headers["Idempotency-Key"] = options.idempotencyKey;
   }
-  const response = await fetch(url, {
-    method,
-    headers,
-    credentials: "same-origin",
-    cache: "no-store",
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, status: 0 };
+  }
   if (!response.ok) {
     return { ok: false, status: response.status };
   }

@@ -121,6 +121,10 @@ public class OrganizationInvitationRepository {
                 .update();
     }
 
+    public List<UUID> revokePendingForEmail(UUID organizationId, String inviteeEmail, Instant revokedAt) {
+        return revokeOtherPendingForEmail(organizationId, inviteeEmail, UUID.randomUUID(), revokedAt);
+    }
+
     public List<UUID> revokeOtherPendingForEmail(
             UUID organizationId, String inviteeEmail, UUID exceptId, Instant revokedAt) {
         return jdbc.sql(

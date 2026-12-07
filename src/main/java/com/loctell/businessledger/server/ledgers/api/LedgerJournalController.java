@@ -65,7 +65,9 @@ public class LedgerJournalController {
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public LedgerSummaryResponse create(
-            @PathVariable UUID organizationId, @Valid @RequestBody CreateLedgerRequest body) {
+            @PathVariable UUID organizationId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody CreateLedgerRequest body) {
         LedgerRow row =
                 ledgerJournalService.createLedger(
                         currentUserProvider.requireUserId(),
@@ -75,7 +77,9 @@ public class LedgerJournalController {
                         body.businessLabel(),
                         body.direction(),
                         body.orgBankAccountId(),
-                        body.roleAccounts());
+                        body.roleAccounts(),
+                        com.loctell.businessledger.server.business.api.BusinessController.requireIdempotencyKey(
+                                idempotencyKey));
         long balance =
                 ledgerJournalService
                         .getLedger(currentUserProvider.requireUserId(), organizationId, row.id())

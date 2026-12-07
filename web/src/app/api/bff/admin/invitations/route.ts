@@ -26,18 +26,25 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireBffAdminWrite(request);
+  const auth = await requireBffAdminWrite(request, { idempotencyKey: true });
   if (auth instanceof Response) {
     return auth;
   }
   if (!hasInvitationAdminCapabilities(auth.effectiveCapabilities)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
   const body = await readWriteJsonBody(request);
   if (body instanceof Response) {
     return body;
   }
-  const created = await springAdminJson(auth.accessToken, "POST", organizationPath(auth.scope, "/invitations"), body);
+  const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";
+  const created = await springAdminJson(
+    auth.accessToken,
+    "POST",
+    organizationPath(auth.scope, "/invitations"),
+    body,
+    idempotencyKey,
+  );
   if (created instanceof Response) {
     return created;
   }

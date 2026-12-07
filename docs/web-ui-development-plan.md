@@ -240,21 +240,23 @@ Before implementing dependent UI flows, reconcile and update OpenAPI against act
 
 ### Phase 6 — Business and organization administration
 
+**Status: implemented** (see [web-phase6-admin.md](web-phase6-admin.md)).
+
 **Work**
 
-- Implement business list/create/update/archive flows.
-- Implement user assignment across multiple businesses and scoped role changes.
-- Implement ledger setup, mappings, and bank-account selection where supported.
-- Implement org invitations and onboarding administration; show delivery status without exposing secrets.
-- Keep org-wide settings/actions distinct from business-scoped controls.
-- Provide confirmation, audit context, and safe empty states for access changes.
+- [x] Implement business list/create/update/archive flows.
+- [x] Implement user assignment across multiple businesses and scoped role changes.
+- [x] Implement ledger setup, mappings, and bank-account selection where supported.
+- [x] Implement org invitations and onboarding administration; show delivery status without exposing secrets.
+- [x] Keep org-wide settings/actions distinct from business-scoped controls.
+- [x] Provide confirmation, audit context, and safe empty states for access changes.
 
 **Exit criteria**
 
-- Admin cannot assign access outside their permitted scope.
-- Revoked assignments stop granting access immediately on the API, including report/export access.
-- User access summaries match the server and are refreshed after changes.
-- Audit-sensitive operations carry actor, target, timestamp, and reason where required.
+- [x] Admin cannot assign access outside their permitted scope.
+- [x] Revoked assignments stop granting access immediately on the API, including report/export access.
+- [x] User access summaries match the server and are refreshed after changes.
+- [x] Audit-sensitive operations carry actor, target, timestamp, and reason where required.
 
 ### Phase 7 — Reports and exports
 

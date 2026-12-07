@@ -1,7 +1,11 @@
 package com.loctell.businessledger.server.business;
 
 import com.loctell.businessledger.server.audit.persistence.AuditEventRepository;
+import com.loctell.businessledger.server.business.idempotency.AdminRequestCanonicalizer;
+import com.loctell.businessledger.server.business.idempotency.AdminWriteIdempotencyGuard;
+import com.loctell.businessledger.server.business.idempotency.AdminWriteOperation;
 import com.loctell.businessledger.server.business.domain.BusinessStatus;
+import com.loctell.businessledger.server.ledger.idempotency.IdempotencyConflictException;
 import com.loctell.businessledger.server.business.persistence.BusinessRepository;
 import com.loctell.businessledger.server.business.persistence.BusinessUserAssignmentRepository;
 import com.loctell.businessledger.server.business.domain.BusinessRole;
@@ -22,16 +26,19 @@ public class BusinessAdministrationService {
     private final BusinessRepository businessRepository;
     private final BusinessUserAssignmentRepository assignmentRepository;
     private final AuditEventRepository auditEventRepository;
+    private final AdminWriteIdempotencyGuard idempotencyGuard;
 
     public BusinessAdministrationService(
             AuthorizationService authorizationService,
             BusinessRepository businessRepository,
             BusinessUserAssignmentRepository assignmentRepository,
-            AuditEventRepository auditEventRepository) {
+            AuditEventRepository auditEventRepository,
+            AdminWriteIdempotencyGuard idempotencyGuard) {
         this.authorizationService = authorizationService;
         this.businessRepository = businessRepository;
         this.assignmentRepository = assignmentRepository;
         this.auditEventRepository = auditEventRepository;
+        this.idempotencyGuard = idempotencyGuard;
     }
 
     public List<BusinessRepository.BusinessRow> listManagedBusinesses(UUID callerId, UUID organizationId) {
@@ -51,14 +58,36 @@ public class BusinessAdministrationService {
 
     @Transactional
     public BusinessRepository.BusinessRow createBusiness(UUID callerId, UUID organizationId, String name) {
+        return createBusiness(callerId, organizationId, name, null);
+    }
+
+    @Transactional
+    public BusinessRepository.BusinessRow createBusiness(
+            UUID callerId, UUID organizationId, String name, String idempotencyKey) {
         authorizationService.requireOrganizationAdmin(callerId, organizationId);
         if (name == null || name.isBlank()) {
             throw LedgerValidationException.badRequest("Business name is required");
         }
+        byte[] digest = AdminRequestCanonicalizer.businessDigest(organizationId, name);
+        var replay =
+                idempotencyGuard.matchingResult(
+                        organizationId, idempotencyKey, AdminWriteOperation.CREATE_BUSINESS, digest);
+        if (replay.isPresent()) {
+            return loadBusiness(organizationId, replay.get());
+        }
         UUID businessId = businessRepository.insert(organizationId, name);
         auditEventRepository.record(
                 callerId, organizationId, "BUSINESS_CREATED", "business", businessId.toString(), name.trim());
-        return businessRepository.findByOrganizationAndId(organizationId, businessId).orElseThrow();
+        UUID resultId =
+                idempotencyGuard.registerOrReplay(
+                        organizationId, idempotencyKey, AdminWriteOperation.CREATE_BUSINESS, digest, businessId);
+        return loadBusiness(organizationId, resultId);
+    }
+
+    private BusinessRepository.BusinessRow loadBusiness(UUID organizationId, UUID businessId) {
+        return businessRepository
+                .findByOrganizationAndId(organizationId, businessId)
+                .orElseThrow(IdempotencyConflictException::new);
     }
 
     @Transactional

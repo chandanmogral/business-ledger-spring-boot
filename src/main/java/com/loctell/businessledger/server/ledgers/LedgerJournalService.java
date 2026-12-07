@@ -1,6 +1,10 @@
 package com.loctell.businessledger.server.ledgers;
 
 import com.loctell.businessledger.server.audit.persistence.AuditEventRepository;
+import com.loctell.businessledger.server.business.idempotency.AdminRequestCanonicalizer;
+import com.loctell.businessledger.server.business.idempotency.AdminWriteIdempotencyGuard;
+import com.loctell.businessledger.server.business.idempotency.AdminWriteOperation;
+import com.loctell.businessledger.server.ledger.idempotency.IdempotencyConflictException;
 import com.loctell.businessledger.server.ledger.JournalEntryService;
 import com.loctell.businessledger.server.ledger.JournalEntryService.EntryWithLines;
 import com.loctell.businessledger.server.ledger.LedgerValidationException;
@@ -52,6 +56,7 @@ public class LedgerJournalService {
     private final JournalWriteIdempotencyRepository writeIdempotencyRepository;
     private final AuditEventRepository auditEventRepository;
     private final JournalEntryService journalEntryService;
+    private final AdminWriteIdempotencyGuard adminWriteIdempotencyGuard;
 
     public record IdempotencyWriteStatus(
             String status, String operation, UUID entryId, UUID ledgerId, UUID transferId) {
@@ -72,7 +77,8 @@ public class LedgerJournalService {
             JournalIdempotencyGuard idempotencyGuard,
             JournalWriteIdempotencyRepository writeIdempotencyRepository,
             AuditEventRepository auditEventRepository,
-            JournalEntryService journalEntryService) {
+            JournalEntryService journalEntryService,
+            AdminWriteIdempotencyGuard adminWriteIdempotencyGuard) {
         this.authorizationService = authorizationService;
         this.membershipRepository = membershipRepository;
         this.ledgerRepository = ledgerRepository;
@@ -85,6 +91,7 @@ public class LedgerJournalService {
         this.writeIdempotencyRepository = writeIdempotencyRepository;
         this.auditEventRepository = auditEventRepository;
         this.journalEntryService = journalEntryService;
+        this.adminWriteIdempotencyGuard = adminWriteIdempotencyGuard;
     }
 
     public record LedgerDetail(LedgerRow ledger, long balancePaise) {}
@@ -124,7 +131,15 @@ public class LedgerJournalService {
             UUID orgBankAccountId,
             Map<String, UUID> roleAccounts) {
         return createLedger(
-                callerId, organizationId, null, displayName, businessLabel, direction, orgBankAccountId, roleAccounts);
+                callerId,
+                organizationId,
+                null,
+                displayName,
+                businessLabel,
+                direction,
+                orgBankAccountId,
+                roleAccounts,
+                null);
     }
 
     @Transactional
@@ -137,10 +152,50 @@ public class LedgerJournalService {
             LedgerDirection direction,
             UUID orgBankAccountId,
             Map<String, UUID> roleAccounts) {
+        return createLedger(
+                callerId,
+                organizationId,
+                businessId,
+                displayName,
+                businessLabel,
+                direction,
+                orgBankAccountId,
+                roleAccounts,
+                null);
+    }
+
+    @Transactional
+    public LedgerRow createLedger(
+            UUID callerId,
+            UUID organizationId,
+            UUID businessId,
+            String displayName,
+            String businessLabel,
+            LedgerDirection direction,
+            UUID orgBankAccountId,
+            Map<String, UUID> roleAccounts,
+            String idempotencyKey) {
         if (businessId != null) {
             authorizationService.requireLedgerSetup(callerId, organizationId, businessId);
         } else {
             authorizationService.requireOrganizationAdmin(callerId, organizationId);
+        }
+        byte[] digest =
+                AdminRequestCanonicalizer.ledgerDigest(
+                        organizationId,
+                        businessId,
+                        displayName,
+                        businessLabel,
+                        direction.name(),
+                        orgBankAccountId,
+                        roleAccounts);
+        var replay =
+                adminWriteIdempotencyGuard.matchingResult(
+                        organizationId, idempotencyKey, AdminWriteOperation.CREATE_LEDGER, digest);
+        if (replay.isPresent()) {
+            return ledgerRepository
+                    .findByOrganizationAndId(organizationId, replay.get())
+                    .orElseThrow(IdempotencyConflictException::new);
         }
         chartOfAccountsService.requireActiveAccount(organizationId, orgBankAccountId);
         orgBankAccountRepository.setBankAccount(organizationId, orgBankAccountId);
@@ -155,7 +210,12 @@ public class LedgerJournalService {
         String auditContext = businessId == null ? null : "businessId=" + businessId;
         auditEventRepository.record(
                 callerId, organizationId, "LEDGER_CREATED", "ledger", ledgerId.toString(), auditContext);
-        return ledgerRepository.findByOrganizationAndId(organizationId, ledgerId).orElseThrow();
+        UUID resultId =
+                adminWriteIdempotencyGuard.registerOrReplay(
+                        organizationId, idempotencyKey, AdminWriteOperation.CREATE_LEDGER, digest, ledgerId);
+        return ledgerRepository
+                .findByOrganizationAndId(organizationId, resultId)
+                .orElseThrow(IdempotencyConflictException::new);
     }
 
     public LedgerHistoryPage ledgerHistory(

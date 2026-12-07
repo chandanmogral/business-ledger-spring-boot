@@ -6,6 +6,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { adminWriteJson, fetchAdminJson } from "@/lib/client/admin-fetch";
+import {
+  beginPendingAdminCreate,
+  clearPendingAdminCreate,
+  isAmbiguousAdminStatus,
+  loadPendingAdminCreate,
+  type PendingAdminCreate,
+} from "@/lib/client/admin-create-attempt";
 import { ScopeContextBanner } from "@/components/financial/ScopeContextBanner";
 import styles from "@/components/financial/FinancialLayout.module.css";
 
@@ -64,13 +71,20 @@ export function AdminWorkspace() {
   const [newBusinessName, setNewBusinessName] = useState("");
   const [renameId, setRenameId] = useState("");
   const [renameName, setRenameName] = useState("");
-  const [assignBusinessId, setAssignBusinessId] = useState("");
+  const [assignBusinessIds, setAssignBusinessIds] = useState<string[]>([]);
   const [assignUserId, setAssignUserId] = useState("");
   const [assignRole, setAssignRole] = useState("LEDGER_VIEWER");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<"MEMBER" | "ORG_ADMIN">("MEMBER");
   const [oneTimeLink, setOneTimeLink] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [businessCreateKey, setBusinessCreateKey] = useState("");
+  const [ledgerCreateKey, setLedgerCreateKey] = useState("");
+  const [invitationCreateKey, setInvitationCreateKey] = useState("");
+  const [businessAttempt, setBusinessAttempt] = useState<PendingAdminCreate | null>(null);
+  const [ledgerAttempt, setLedgerAttempt] = useState<PendingAdminCreate | null>(null);
+  const [invitationAttempt, setInvitationAttempt] = useState<PendingAdminCreate | null>(null);
 
   const [ledgerBusinessId, setLedgerBusinessId] = useState("");
   const [ledgerName, setLedgerName] = useState("");
@@ -121,6 +135,64 @@ export function AdminWorkspace() {
     void reload();
   }, [reload]);
 
+  useEffect(() => {
+    void fetch("/api/bff/session", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((body: { authenticated?: boolean; sessionId?: string } | null) => {
+        if (body?.authenticated && body.sessionId) {
+          setSessionId(body.sessionId);
+        }
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId || !organizationId) {
+      return;
+    }
+    const storage = window.sessionStorage;
+    const business = loadPendingAdminCreate(storage, sessionId, "CREATE_BUSINESS", organizationId);
+    setBusinessAttempt(business);
+    if (business) {
+      setBusinessCreateKey(business.idempotencyKey);
+      if (typeof business.body.name === "string") {
+        setNewBusinessName(business.body.name);
+      }
+    } else {
+      setBusinessCreateKey((current) => current || crypto.randomUUID());
+    }
+    const ledger = loadPendingAdminCreate(storage, sessionId, "CREATE_LEDGER", organizationId);
+    setLedgerAttempt(ledger);
+    if (ledger) {
+      setLedgerCreateKey(ledger.idempotencyKey);
+      const body = ledger.body;
+      if (typeof body.businessId === "string") setLedgerBusinessId(body.businessId);
+      if (typeof body.displayName === "string") setLedgerName(body.displayName);
+      if (body.direction === "RECEIVABLE" || body.direction === "PAYABLE") setLedgerDirection(body.direction);
+      if (typeof body.orgBankAccountId === "string") setLedgerBankId(body.orgBankAccountId);
+      const roles = body.roleAccounts;
+      if (roles && typeof roles === "object") {
+        const map = roles as Record<string, string>;
+        if (typeof map.PRIMARY === "string") setLedgerPrimaryId(map.PRIMARY);
+        if (typeof map.SALES === "string") setLedgerSalesId(map.SALES);
+        if (typeof map.EXPENSE === "string") setLedgerExpenseId(map.EXPENSE);
+      }
+    } else {
+      setLedgerCreateKey((current) => current || crypto.randomUUID());
+    }
+    const invitation = loadPendingAdminCreate(storage, sessionId, "CREATE_INVITATION", organizationId);
+    setInvitationAttempt(invitation);
+    if (invitation) {
+      setInvitationCreateKey(invitation.idempotencyKey);
+      if (typeof invitation.body.inviteeEmail === "string") setInviteEmail(invitation.body.inviteeEmail);
+      if (typeof invitation.body.inviteeDisplayName === "string") setInviteName(invitation.body.inviteeDisplayName);
+      if (invitation.body.proposedRole === "MEMBER" || invitation.body.proposedRole === "ORG_ADMIN") {
+        setInviteRole(invitation.body.proposedRole);
+      }
+    } else {
+      setInvitationCreateKey((current) => current || crypto.randomUUID());
+    }
+  }, [organizationId, sessionId]);
+
   if (scopeStatus === "forbidden") {
     return <EmptyState title="Access denied" description="Choose an organization you can administer." />;
   }
@@ -134,14 +206,39 @@ export function AdminWorkspace() {
     );
   }
 
+  function discardBusinessAttempt() {
+    if (!sessionId || !organizationId) return;
+    clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_BUSINESS", organizationId);
+    setBusinessAttempt(null);
+    setBusinessCreateKey(crypto.randomUUID());
+    setError(null);
+  }
+
   async function createBusiness() {
-    if (!newBusinessName.trim()) return;
-    const result = await adminWriteJson("/api/bff/admin/businesses", scope, "POST", { name: newBusinessName.trim() });
+    if (!sessionId || !organizationId) return;
+    const body = businessAttempt?.body ?? { name: newBusinessName.trim() };
+    if (!businessAttempt && !newBusinessName.trim()) return;
+    const pending =
+      businessAttempt ??
+      beginPendingAdminCreate(window.sessionStorage, sessionId, {
+        operation: "CREATE_BUSINESS",
+        organizationId,
+        idempotencyKey: businessCreateKey || crypto.randomUUID(),
+        body,
+      });
+    setBusinessAttempt(pending);
+    setBusinessCreateKey(pending.idempotencyKey);
+    const result = await adminWriteJson("/api/bff/admin/businesses", scope, "POST", pending.body, {
+      idempotencyKey: pending.idempotencyKey,
+    });
     if (!result.ok) {
-      setError("Could not create business.");
+      setError(adminCreateError(result.status, "business"));
       return;
     }
+    clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_BUSINESS", organizationId);
+    setBusinessAttempt(null);
     setNewBusinessName("");
+    setBusinessCreateKey(crypto.randomUUID());
     setSuccess("Business created.");
     refreshAfterMutation();
     void reload();
@@ -180,18 +277,44 @@ export function AdminWorkspace() {
   }
 
   async function assignUser() {
-    if (!assignBusinessId || !assignUserId) return;
+    if (assignBusinessIds.length === 0 || !assignUserId) return;
+    const confirmed = window.confirm(
+      `Assign this member to ${assignBusinessIds.length} business(es) as ${assignRole}? Access applies only to those businesses.`,
+    );
+    if (!confirmed) return;
+    for (const businessId of assignBusinessIds) {
+      const result = await adminWriteJson(
+        `/api/bff/admin/businesses/${businessId}/assignments`,
+        scope,
+        "POST",
+        { userId: assignUserId, businessRole: assignRole },
+      );
+      if (!result.ok) {
+        setError("Could not assign user to every selected business.");
+        void reload();
+        return;
+      }
+    }
+    setAssignBusinessIds([]);
+    setSuccess("Assignment saved for the selected businesses.");
+    refreshAfterMutation();
+    void reload();
+  }
+
+  async function changeAssignmentRole(businessId: string, userId: string, businessRole: string, label: string) {
+    const confirmed = window.confirm(`Change ${label} to ${businessRole} on this business?`);
+    if (!confirmed) return;
     const result = await adminWriteJson(
-      `/api/bff/admin/businesses/${assignBusinessId}/assignments`,
+      `/api/bff/admin/businesses/${businessId}/assignments/${userId}`,
       scope,
-      "POST",
-      { userId: assignUserId, businessRole: assignRole },
+      "PATCH",
+      { businessRole },
     );
     if (!result.ok) {
-      setError("Could not assign user.");
+      setError("Could not change role. The server may not allow that role for your authority.");
       return;
     }
-    setSuccess("Assignment saved.");
+    setSuccess("Role updated.");
     refreshAfterMutation();
     void reload();
   }
@@ -216,20 +339,51 @@ export function AdminWorkspace() {
     void reload();
   }
 
+  function discardInvitationAttempt() {
+    if (!sessionId || !organizationId) return;
+    clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_INVITATION", organizationId);
+    setInvitationAttempt(null);
+    setInvitationCreateKey(crypto.randomUUID());
+    setError(null);
+  }
+
   async function createInvitation() {
-    if (!inviteEmail.trim() || !inviteName.trim()) return;
-    const result = await adminWriteJson<{ invitationToken: string }>("/api/bff/admin/invitations", scope, "POST", {
-      inviteeEmail: inviteEmail.trim(),
-      inviteeDisplayName: inviteName.trim(),
-      proposedRole: inviteRole,
-    });
+    if (!sessionId || !organizationId) return;
+    const body =
+      invitationAttempt?.body ??
+      {
+        inviteeEmail: inviteEmail.trim(),
+        inviteeDisplayName: inviteName.trim(),
+        proposedRole: inviteRole,
+      };
+    if (!invitationAttempt && (!inviteEmail.trim() || !inviteName.trim())) return;
+    const pending =
+      invitationAttempt ??
+      beginPendingAdminCreate(window.sessionStorage, sessionId, {
+        operation: "CREATE_INVITATION",
+        organizationId,
+        idempotencyKey: invitationCreateKey || crypto.randomUUID(),
+        body,
+      });
+    setInvitationAttempt(pending);
+    setInvitationCreateKey(pending.idempotencyKey);
+    const result = await adminWriteJson<{ invitationToken: string }>(
+      "/api/bff/admin/invitations",
+      scope,
+      "POST",
+      pending.body,
+      { idempotencyKey: pending.idempotencyKey },
+    );
     if (!result.ok) {
-      setError("Could not create invitation.");
+      setError(adminCreateError(result.status, "invitation"));
       return;
     }
     setOneTimeLink(invitationAcceptUrl(result.data.invitationToken));
+    clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_INVITATION", organizationId);
+    setInvitationAttempt(null);
     setInviteEmail("");
     setInviteName("");
+    setInvitationCreateKey(crypto.randomUUID());
     setSuccess("Invitation created. Copy the one-time link now — it will not be shown again.");
     void reload();
   }
@@ -245,8 +399,16 @@ export function AdminWorkspace() {
     void reload();
   }
 
+  function discardLedgerAttempt() {
+    if (!sessionId || !organizationId) return;
+    clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_LEDGER", organizationId);
+    setLedgerAttempt(null);
+    setLedgerCreateKey(crypto.randomUUID());
+    setError(null);
+  }
+
   async function createLedger() {
-    if (!ledgerBusinessId || !ledgerName.trim() || !ledgerBankId || !ledgerPrimaryId) return;
+    if (!sessionId || !organizationId) return;
     const roleAccounts: Record<string, string> = { PRIMARY: ledgerPrimaryId };
     if (ledgerDirection === "RECEIVABLE") {
       roleAccounts.SALES = ledgerSalesId || ledgerPrimaryId;
@@ -255,23 +417,36 @@ export function AdminWorkspace() {
     }
     roleAccounts.OPENING_BALANCE = ledgerPrimaryId;
     roleAccounts.CLEARING = ledgerPrimaryId;
-    const result = await adminWriteJson(
-      "/api/bff/admin/ledgers",
-      scope,
-      "POST",
+    const body =
+      ledgerAttempt?.body ??
       {
         businessId: ledgerBusinessId,
         displayName: ledgerName.trim(),
         direction: ledgerDirection,
         orgBankAccountId: ledgerBankId,
         roleAccounts,
-      },
-      { idempotencyKey: crypto.randomUUID() },
-    );
+      };
+    if (!ledgerAttempt && (!ledgerBusinessId || !ledgerName.trim() || !ledgerBankId || !ledgerPrimaryId)) return;
+    const pending =
+      ledgerAttempt ??
+      beginPendingAdminCreate(window.sessionStorage, sessionId, {
+        operation: "CREATE_LEDGER",
+        organizationId,
+        idempotencyKey: ledgerCreateKey || crypto.randomUUID(),
+        body,
+      });
+    setLedgerAttempt(pending);
+    setLedgerCreateKey(pending.idempotencyKey);
+    const result = await adminWriteJson("/api/bff/admin/ledgers", scope, "POST", pending.body, {
+      idempotencyKey: pending.idempotencyKey,
+    });
     if (!result.ok) {
-      setError("Could not create ledger.");
+      setError(adminCreateError(result.status, "ledger"));
       return;
     }
+    clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_LEDGER", organizationId);
+    setLedgerAttempt(null);
+    setLedgerCreateKey(crypto.randomUUID());
     setSuccess("Ledger created for the selected business.");
     refreshAfterMutation();
     void reload();
@@ -329,12 +504,20 @@ export function AdminWorkspace() {
           </h2>
           {canOrgAdmin && (
             <div className={styles.toolbar}>
+              {businessAttempt && (
+                <CreateAttemptNotice label="business" onDiscard={discardBusinessAttempt} />
+              )}
               <div className={styles.field}>
                 <label htmlFor="new-business-name">New business name</label>
-                <input id="new-business-name" value={newBusinessName} onChange={(e) => setNewBusinessName(e.target.value)} />
+                <input
+                  id="new-business-name"
+                  value={newBusinessName}
+                  disabled={businessAttempt != null}
+                  onChange={(e) => setNewBusinessName(e.target.value)}
+                />
               </div>
               <button type="button" className={styles.primaryButton} onClick={() => void createBusiness()}>
-                Create business
+                {businessAttempt ? "Retry business create" : "Create business"}
               </button>
             </div>
           )}
@@ -402,9 +585,16 @@ export function AdminWorkspace() {
           </h2>
           <div className={styles.toolbar}>
             <div className={styles.field}>
-              <label htmlFor="assign-business">Business</label>
-              <select id="assign-business" value={assignBusinessId} onChange={(e) => setAssignBusinessId(e.target.value)}>
-                <option value="">Select business</option>
+              <label htmlFor="assign-business">Businesses</label>
+              <select
+                id="assign-business"
+                multiple
+                size={Math.min(6, Math.max(3, activeBusinesses.length))}
+                value={assignBusinessIds}
+                onChange={(e) =>
+                  setAssignBusinessIds(Array.from(e.target.selectedOptions).map((option) => option.value))
+                }
+              >
                 {activeBusinesses.map((b) => (
                   <option key={b.businessId} value={b.businessId}>
                     {b.name}
@@ -454,7 +644,25 @@ export function AdminWorkspace() {
                         {row.displayName} ({row.loginEmail})
                       </td>
                       <td>{businessName}</td>
-                      <td>{row.businessRole}</td>
+                      <td>
+                        <select
+                          id={`role-${row.businessId}-${row.userId}`}
+                          aria-label={`Role for ${row.displayName}`}
+                          defaultValue={row.businessRole}
+                          onChange={(event) =>
+                            void changeAssignmentRole(
+                              row.businessId,
+                              row.userId,
+                              event.target.value,
+                              row.displayName,
+                            )
+                          }
+                        >
+                          {canOrgAdmin && <option value="BUSINESS_ADMIN">BUSINESS_ADMIN</option>}
+                          <option value="LEDGER_LOGGER">LEDGER_LOGGER</option>
+                          <option value="LEDGER_VIEWER">LEDGER_VIEWER</option>
+                        </select>
+                      </td>
                       <td>
                         <button
                           type="button"
@@ -478,20 +686,33 @@ export function AdminWorkspace() {
             Organization invitations
           </h2>
           <p className={styles.subheading}>Invitations join the organization; assign businesses after onboarding.</p>
+          {invitationAttempt && <CreateAttemptNotice label="invitation" onDiscard={discardInvitationAttempt} />}
           <div className={styles.toolbar}>
             <div className={styles.field}>
               <label htmlFor="invite-email">Email</label>
-              <input id="invite-email" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
+              <input
+                id="invite-email"
+                type="email"
+                value={inviteEmail}
+                disabled={invitationAttempt != null}
+                onChange={(e) => setInviteEmail(e.target.value)}
+              />
             </div>
             <div className={styles.field}>
               <label htmlFor="invite-name">Display name</label>
-              <input id="invite-name" value={inviteName} onChange={(e) => setInviteName(e.target.value)} />
+              <input
+                id="invite-name"
+                value={inviteName}
+                disabled={invitationAttempt != null}
+                onChange={(e) => setInviteName(e.target.value)}
+              />
             </div>
             <div className={styles.field}>
               <label htmlFor="invite-role">Organization role</label>
               <select
                 id="invite-role"
                 value={inviteRole}
+                disabled={invitationAttempt != null}
                 onChange={(e) => setInviteRole(e.target.value as "MEMBER" | "ORG_ADMIN")}
               >
                 <option value="MEMBER">MEMBER</option>
@@ -499,7 +720,7 @@ export function AdminWorkspace() {
               </select>
             </div>
             <button type="button" className={styles.primaryButton} onClick={() => void createInvitation()}>
-              Send invitation
+              {invitationAttempt ? "Retry invitation" : "Send invitation"}
             </button>
           </div>
           {oneTimeLink && (
@@ -552,10 +773,16 @@ export function AdminWorkspace() {
             Ledger setup
           </h2>
           <p className={styles.subheading}>Creates a ledger bound to the selected business ID (not the ledger ID).</p>
+          {ledgerAttempt && <CreateAttemptNotice label="ledger" onDiscard={discardLedgerAttempt} />}
           <div className={styles.toolbar}>
             <div className={styles.field}>
               <label htmlFor="ledger-business">Business</label>
-              <select id="ledger-business" value={ledgerBusinessId} onChange={(e) => setLedgerBusinessId(e.target.value)}>
+              <select
+                id="ledger-business"
+                value={ledgerBusinessId}
+                disabled={ledgerAttempt != null}
+                onChange={(e) => setLedgerBusinessId(e.target.value)}
+              >
                 <option value="">Select business</option>
                 {activeBusinesses.map((b) => (
                   <option key={b.businessId} value={b.businessId}>
@@ -566,13 +793,19 @@ export function AdminWorkspace() {
             </div>
             <div className={styles.field}>
               <label htmlFor="ledger-name">Display name</label>
-              <input id="ledger-name" value={ledgerName} onChange={(e) => setLedgerName(e.target.value)} />
+              <input
+                id="ledger-name"
+                value={ledgerName}
+                disabled={ledgerAttempt != null}
+                onChange={(e) => setLedgerName(e.target.value)}
+              />
             </div>
             <div className={styles.field}>
               <label htmlFor="ledger-direction">Direction</label>
               <select
                 id="ledger-direction"
                 value={ledgerDirection}
+                disabled={ledgerAttempt != null}
                 onChange={(e) => setLedgerDirection(e.target.value as "RECEIVABLE" | "PAYABLE")}
               >
                 <option value="RECEIVABLE">RECEIVABLE</option>
@@ -583,7 +816,12 @@ export function AdminWorkspace() {
           <div className={styles.toolbar}>
             <div className={styles.field}>
               <label htmlFor="ledger-bank">Organization bank account</label>
-              <select id="ledger-bank" value={ledgerBankId} onChange={(e) => setLedgerBankId(e.target.value)}>
+              <select
+                id="ledger-bank"
+                value={ledgerBankId}
+                disabled={ledgerAttempt != null}
+                onChange={(e) => setLedgerBankId(e.target.value)}
+              >
                 <option value="">Select account</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -594,7 +832,12 @@ export function AdminWorkspace() {
             </div>
             <div className={styles.field}>
               <label htmlFor="ledger-primary">PRIMARY role account</label>
-              <select id="ledger-primary" value={ledgerPrimaryId} onChange={(e) => setLedgerPrimaryId(e.target.value)}>
+              <select
+                id="ledger-primary"
+                value={ledgerPrimaryId}
+                disabled={ledgerAttempt != null}
+                onChange={(e) => setLedgerPrimaryId(e.target.value)}
+              >
                 <option value="">Select account</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -607,7 +850,12 @@ export function AdminWorkspace() {
           <div className={styles.toolbar}>
             <div className={styles.field}>
               <label htmlFor="ledger-sales">SALES (receivable)</label>
-              <select id="ledger-sales" value={ledgerSalesId} onChange={(e) => setLedgerSalesId(e.target.value)}>
+              <select
+                id="ledger-sales"
+                value={ledgerSalesId}
+                disabled={ledgerAttempt != null}
+                onChange={(e) => setLedgerSalesId(e.target.value)}
+              >
                 <option value="">Use PRIMARY</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -618,7 +866,12 @@ export function AdminWorkspace() {
             </div>
             <div className={styles.field}>
               <label htmlFor="ledger-expense">EXPENSE (payable)</label>
-              <select id="ledger-expense" value={ledgerExpenseId} onChange={(e) => setLedgerExpenseId(e.target.value)}>
+              <select
+                id="ledger-expense"
+                value={ledgerExpenseId}
+                disabled={ledgerAttempt != null}
+                onChange={(e) => setLedgerExpenseId(e.target.value)}
+              >
                 <option value="">Use PRIMARY</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -628,11 +881,32 @@ export function AdminWorkspace() {
               </select>
             </div>
             <button type="button" className={styles.primaryButton} onClick={() => void createLedger()}>
-              Create ledger
+              {ledgerAttempt ? "Retry ledger create" : "Create ledger"}
             </button>
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+function adminCreateError(status: number, label: string): string {
+  if (isAmbiguousAdminStatus(status) || status === 409) {
+    return `The ${label} create may already have been accepted. Retry uses the same request. Discard it only when you intend to start a new one.`;
+  }
+  return `Could not create ${label}.`;
+}
+
+function CreateAttemptNotice({ label, onDiscard }: { label: string; onDiscard: () => void }) {
+  return (
+    <div className={styles.errorBox} role="status">
+      <p>
+        A {label} create is still unresolved. Retry sends the same request. The invitation token is not saved in this
+        browser.
+      </p>
+      <button type="button" className={styles.secondaryButton} onClick={onDiscard}>
+        Discard attempt
+      </button>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -33,10 +34,17 @@ public class OrganizationInvitationController {
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public CreateInvitationResponse create(
-            @PathVariable UUID organizationId, @Valid @RequestBody CreateInvitationRequest body) {
+            @PathVariable UUID organizationId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody CreateInvitationRequest body) {
         UUID callerId = currentUserProvider.requireUserId();
         var created = invitationService.createInvitation(
-                callerId, organizationId, body.inviteeEmail(), body.inviteeDisplayName(), body.proposedRole());
+                callerId,
+                organizationId,
+                body.inviteeEmail(),
+                body.inviteeDisplayName(),
+                body.proposedRole(),
+                com.loctell.businessledger.server.business.api.BusinessController.requireIdempotencyKey(idempotencyKey));
         return new CreateInvitationResponse(
                 created.invitation().id(),
                 created.invitation().inviteeEmail(),

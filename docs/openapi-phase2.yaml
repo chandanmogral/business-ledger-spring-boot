@@ -114,14 +114,22 @@ paths:
     post:
       security:
         - bearerAuth: []
-      summary: Invite a member (org admin)
+      summary: Invite a member (org admin). Requires Idempotency-Key. An identical retry returns the same still-valid token from the encrypted replay secret, including after email delivery deletes the delivery ciphertext. List responses never include it. Revoked, superseded, expired, or accepted invites conflict.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
       responses:
-        "201":
-          description: Invitation created; includes one-time invitationToken
+        "200":
+          description: Invitation created or replayed; includes one-time invitationToken only on this response
+        "409":
+          description: Idempotency key conflict
     get:
       security:
         - bearerAuth: []
-      summary: List pending invitations (metadata only)
+      summary: List pending invitations (metadata and delivery status only; no tokens)
   /api/v1/organizations/{organizationId}/invitations/{invitationId}/revoke:
     post:
       security:
@@ -190,6 +198,25 @@ paths:
           description: Assigned or org-admin-visible businesses
         "403":
           description: Forbidden
+    post:
+      security:
+        - bearerAuth: []
+      summary: Create a business (ORG_ADMIN). Requires Idempotency-Key. Same key and body replays the original business; a different body, operation, or organization returns 409.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+      responses:
+        "200":
+          description: Created or replayed business
+        "403":
+          description: Forbidden
+        "409":
+          description: Idempotency key conflict
   /api/v1/organizations/{organizationId}/businesses/{businessId}:
     get:
       security:
@@ -198,6 +225,75 @@ paths:
       responses:
         "200":
           description: Business metadata
+        "403":
+          description: Forbidden
+    patch:
+      security:
+        - bearerAuth: []
+      summary: Rename or archive a business (ORG_ADMIN archive; assigned admin may rename)
+      responses:
+        "200":
+          description: Updated business
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/businesses/managed:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Businesses the caller may administer
+      responses:
+        "200":
+          description: Managed businesses
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/members:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Active members eligible for assignment (display name, email, org role)
+      responses:
+        "200":
+          description: Member list without credentials
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/business-assignments:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Active business assignments visible to the caller
+      responses:
+        "200":
+          description: Assignments
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/businesses/{businessId}/assignments:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Assign a member to a business with an allowed role
+      responses:
+        "200":
+          description: Assignment
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/businesses/{businessId}/assignments/{userId}:
+    patch:
+      security:
+        - bearerAuth: []
+      summary: Change an assignment role within the caller's authority
+      responses:
+        "200":
+          description: Updated assignment
+        "403":
+          description: Forbidden
+  /api/v1/organizations/{organizationId}/businesses/{businessId}/assignments/{userId}/revoke:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Revoke a business assignment
+      responses:
+        "200":
+          description: Revoked
         "403":
           description: Forbidden
 components:

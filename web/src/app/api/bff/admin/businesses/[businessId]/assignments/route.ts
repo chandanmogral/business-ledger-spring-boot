@@ -1,5 +1,6 @@
 import { readWriteJsonBody } from "@/lib/server/bff-financial-write";
 import {
+  businessInCallerScope,
   jsonNoStore,
   organizationPath,
   requireBffAdminAuth,
@@ -7,6 +8,7 @@ import {
   springAdminGet,
   springAdminJson,
 } from "@/lib/server/bff-admin";
+import { NextResponse } from "next/server";
 
 type Params = { params: Promise<{ businessId: string }> };
 
@@ -31,6 +33,9 @@ export async function POST(request: Request, { params }: Params) {
   const auth = await requireBffAdminWrite(request);
   if (auth instanceof Response) {
     return auth;
+  }
+  if (!businessInCallerScope(auth, businessId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
   const body = await readWriteJsonBody(request);
   if (body instanceof Response) {

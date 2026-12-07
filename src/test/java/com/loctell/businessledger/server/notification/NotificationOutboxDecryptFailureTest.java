@@ -95,6 +95,9 @@ class NotificationOutboxDecryptFailureTest {
             outbox,
             invitations,
             secrets,
+            org.mockito.Mockito.mock(
+                    com.loctell.businessledger.server.organizations.invitations.delivery
+                            .InvitationIdempotencyReplayRepository.class),
             cipher,
             urlBuilder,
             new UnavailableEmailDeliveryGateway(),

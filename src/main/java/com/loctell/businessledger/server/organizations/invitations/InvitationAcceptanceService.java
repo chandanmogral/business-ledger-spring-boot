@@ -10,6 +10,7 @@ import com.loctell.businessledger.server.organizations.domain.MembershipStatus;
 import com.loctell.businessledger.server.organizations.invitations.domain.OrganizationInvitation;
 import com.loctell.businessledger.server.notification.persistence.NotificationOutboxRepository;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliverySecretRepository;
+import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationIdempotencyReplayRepository;
 import com.loctell.businessledger.server.organizations.invitations.persistence.OrganizationInvitationRepository;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,7 @@ public class InvitationAcceptanceService {
     private final SessionTokenService sessionTokenService;
     private final AuditEventRepository auditEventRepository;
     private final InvitationDeliverySecretRepository deliverySecretRepository;
+    private final InvitationIdempotencyReplayRepository replayRepository;
     private final NotificationOutboxRepository outboxRepository;
 
     public InvitationAcceptanceService(
@@ -38,6 +40,7 @@ public class InvitationAcceptanceService {
             SessionTokenService sessionTokenService,
             AuditEventRepository auditEventRepository,
             InvitationDeliverySecretRepository deliverySecretRepository,
+            InvitationIdempotencyReplayRepository replayRepository,
             NotificationOutboxRepository outboxRepository) {
         this.invitationRepository = invitationRepository;
         this.appUserRepository = appUserRepository;
@@ -46,6 +49,7 @@ public class InvitationAcceptanceService {
         this.sessionTokenService = sessionTokenService;
         this.auditEventRepository = auditEventRepository;
         this.deliverySecretRepository = deliverySecretRepository;
+        this.replayRepository = replayRepository;
         this.outboxRepository = outboxRepository;
     }
 
@@ -96,6 +100,7 @@ public class InvitationAcceptanceService {
                 null);
         auditEventRepository.record(userId, null, "PASSKEY_REGISTERED", "app_user", userId.toString(), null);
         deliverySecretRepository.deleteByInvitationId(locked.id());
+        replayRepository.deleteByInvitationId(locked.id());
         outboxRepository.cancelPendingInvitation(locked.id(), "invitation accepted");
         return sessionTokenService.issueForUser(userId);
     }

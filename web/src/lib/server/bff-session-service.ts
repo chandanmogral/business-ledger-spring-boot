@@ -58,6 +58,7 @@ export type SafeSessionView =
       csrfToken?: string;
       absoluteExpiresAt: string;
       idleExpiresAt: string;
+      sessionId: string;
     };
 
 function encryptCredentials(credentials: StoredCredentials): Buffer {
@@ -129,6 +130,7 @@ export async function createBffSessionAfterPasskey(
       },
       absoluteExpiresAt: absolute,
       idleExpiresAt: idle,
+      sessionId: row.id,
     },
   };
 }
@@ -186,6 +188,7 @@ export async function resolveSessionView(
       },
       absoluteExpiresAt: refreshedRow.absoluteExpiresAt.toISOString(),
       idleExpiresAt: refreshedRow.idleExpiresAt.toISOString(),
+      sessionId: refreshedRow.id,
     },
   };
 }

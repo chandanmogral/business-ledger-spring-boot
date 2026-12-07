@@ -12,7 +12,20 @@ paths:
       summary: List ledgers visible to caller (with balancePaise and businessId)
     post:
       security: [{ bearerAuth: [] }]
-      summary: Create ledger and role→account mappings (org admin)
+      summary: Create ledger and role→account mappings (org admin). Requires Idempotency-Key. Same key and canonical body replay the original ledger; a different body, operation, or organization returns 409.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+      responses:
+        "200":
+          description: Created or replayed ledger
+        "409":
+          description: Idempotency key conflict
   /api/v1/organizations/{organizationId}/ledgers/{ledgerId}:
     get:
       security: [{ bearerAuth: [] }]

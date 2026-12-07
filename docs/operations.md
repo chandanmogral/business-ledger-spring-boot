@@ -58,7 +58,7 @@ Integration test notes: [testing.md](testing.md).
 
 - Default TTL: `INVITATION_DEFAULT_TTL_HOURS` (default 168).
 - Set `INVITATION_DELIVERY_ENCRYPTION_KEY` (openssl rand -base64 32), optional `INVITATION_DELIVERY_ACTIVE_KEY_ID`, optional retired keys (`INVITATION_DELIVERY_ENCRYPTION_KEY_V1`, …), and `INVITATION_ACCEPT_BASE_URL` before creating invitations.
-- **Rotation:** add the new active key, keep prior keys in the ring until `SELECT COUNT(*) FROM app.invitation_delivery_ciphertext WHERE key_id = ?` is zero for that id, then remove the old key from configuration.
+- **Rotation:** add the new active key, keep prior keys in the ring until both `app.invitation_delivery_ciphertext` and `app.invitation_idempotency_replay` have zero rows for that `key_id`, then remove the old key from configuration. The replay table holds the create-retry token after delivery ciphertext is deleted.
 - Outbox: `PENDING`/`FAILED` → worker claims `PROCESSING` → `SENT` only after provider confirms delivery. Stale `PROCESSING` rows revert to `FAILED` after lease expiry.
 - Without a configured provider, messages stay `FAILED` with `email delivery unavailable` — not `SENT`.
 - Retry: re-run the outbox worker (post-commit listener is wake-up only).

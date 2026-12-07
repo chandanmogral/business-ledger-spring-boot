@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -70,9 +71,13 @@ public class BusinessController {
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public BusinessView create(
-            @PathVariable UUID organizationId, @Valid @RequestBody CreateBusinessRequest body) {
+            @PathVariable UUID organizationId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody CreateBusinessRequest body) {
         UUID userId = currentUserProvider.requireUserId();
-        var created = businessAdministrationService.createBusiness(userId, organizationId, body.name());
+        var created =
+                businessAdministrationService.createBusiness(
+                        userId, organizationId, body.name(), requireIdempotencyKey(idempotencyKey));
         return new BusinessView(created.id(), created.name(), created.status().name());
     }
 
@@ -111,4 +116,17 @@ public class BusinessController {
     public record CreateBusinessRequest(@NotBlank String name) {}
 
     public record PatchBusinessRequest(String name, Boolean archive, String archiveReason) {}
+
+    public static String requireIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw com.loctell.businessledger.server.ledger.LedgerValidationException.badRequest(
+                    "Idempotency-Key required");
+        }
+        String trimmed = idempotencyKey.trim();
+        if (trimmed.length() < 8 || trimmed.length() > 200) {
+            throw com.loctell.businessledger.server.ledger.LedgerValidationException.badRequest(
+                    "Idempotency-Key required");
+        }
+        return trimmed;
+    }
 }
