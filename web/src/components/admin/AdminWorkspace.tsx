@@ -14,6 +14,17 @@ import {
   type PendingAdminCreate,
 } from "@/lib/client/admin-create-attempt";
 import { ScopeContextBanner } from "@/components/financial/ScopeContextBanner";
+import {
+  GL_ACCOUNT_TYPES,
+  mergeCreatedAccount,
+  normalBalanceFor,
+  parseCreateGlAccountBody,
+  type GlAccountListRow,
+  type GlAccountType,
+  type NormalBalance,
+} from "@/lib/admin/gl-account";
+import { usersTabVisible } from "@/lib/admin/provision-user";
+import { UsersSection } from "@/components/admin/UsersSection";
 import styles from "@/components/financial/FinancialLayout.module.css";
 
 type ManagedBusiness = { businessId: string; name: string; status: string };
@@ -35,9 +46,9 @@ type Invitation = {
   createdAt: string;
   deliveryStatus: string;
 };
-type GlAccountRow = { id: string; code: string; name: string; accountType: string };
+type GlAccountRow = GlAccountListRow;
 
-const TABS = ["Businesses", "Team access", "Invitations", "Ledger setup"] as const;
+const TABS = ["Businesses", "Team access", "Invitations", "Accounts", "Ledger setup", "Users"] as const;
 type Tab = (typeof TABS)[number];
 
 function hasCap(capabilities: string[], token: string): boolean {
@@ -93,6 +104,11 @@ export function AdminWorkspace() {
   const [ledgerPrimaryId, setLedgerPrimaryId] = useState("");
   const [ledgerSalesId, setLedgerSalesId] = useState("");
   const [ledgerExpenseId, setLedgerExpenseId] = useState("");
+  const [accountCode, setAccountCode] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [accountType, setAccountType] = useState<GlAccountType>("ASSET");
+  const [accountNormal, setAccountNormal] = useState<NormalBalance>("DEBIT");
+  const [accountParentId, setAccountParentId] = useState("");
 
   const refreshAfterMutation = useCallback(() => {
     router.refresh();
@@ -399,6 +415,33 @@ export function AdminWorkspace() {
     void reload();
   }
 
+  async function createAccount() {
+    if (!organizationId) return;
+    const parsed = parseCreateGlAccountBody({
+      code: accountCode,
+      name: accountName,
+      accountType,
+      normalBalance: accountNormal,
+      ...(accountParentId ? { parentAccountId: accountParentId } : {}),
+    });
+    if (!parsed.ok) {
+      setError("Check the account code, name, type, and normal balance.");
+      return;
+    }
+    const result = await adminWriteJson<GlAccountRow>("/api/bff/admin/accounts", scope, "POST", parsed.body);
+    if (!result.ok) {
+      setError(result.status === 400 ? "The account could not be created. Check the code and parent." : "Could not create account.");
+      return;
+    }
+    setAccounts((current) => mergeCreatedAccount(current, result.data));
+    setAccountCode("");
+    setAccountName("");
+    setAccountParentId("");
+    setError(null);
+    setSuccess("Account created. It is available in Ledger setup.");
+    void reload();
+  }
+
   function discardLedgerAttempt() {
     if (!sessionId || !organizationId) return;
     clearPendingAdminCreate(window.sessionStorage, sessionId, "CREATE_LEDGER", organizationId);
@@ -470,7 +513,9 @@ export function AdminWorkspace() {
             (label === "Invitations" && !canInvitations) ||
             (label === "Businesses" && !canOrgAdmin && !canBusinessAdmin) ||
             (label === "Team access" && !canOrgAdmin && !canBusinessAdmin) ||
-            (label === "Ledger setup" && !canOrgAdmin && !canBusinessAdmin);
+            (label === "Accounts" && !canOrgAdmin) ||
+            (label === "Ledger setup" && !canOrgAdmin && !canBusinessAdmin) ||
+            (label === "Users" && !usersTabVisible(capabilities));
           if (disabled) return null;
           return (
             <button
@@ -767,6 +812,111 @@ export function AdminWorkspace() {
           </div>
         </section>
       )}
+      {!loading && tab === "Accounts" && canOrgAdmin && (
+        <section aria-labelledby="admin-accounts-heading">
+          <h2 id="admin-accounts-heading" className={styles.heading}>
+            Accounts
+          </h2>
+          <p className={styles.subheading}>
+            Create the organization chart of accounts before a business ledger. Nothing is seeded automatically, and
+            each organization chooses its own accounts. The ledger bank selector maps one of these GL accounts as the
+            organization bank account.
+          </p>
+          <p className={styles.subheading}>
+            ASSET and EXPENSE use DEBIT. LIABILITY, EQUITY, and REVENUE use CREDIT.
+          </p>
+          <div className={styles.toolbar}>
+            <div className={styles.field}>
+              <label htmlFor="account-code">Account code</label>
+              <input id="account-code" value={accountCode} onChange={(e) => setAccountCode(e.target.value)} maxLength={32} />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="account-name">Name</label>
+              <input id="account-name" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="account-type">Type</label>
+              <select
+                id="account-type"
+                value={accountType}
+                onChange={(e) => {
+                  const next = e.target.value as GlAccountType;
+                  setAccountType(next);
+                  setAccountNormal(normalBalanceFor(next));
+                }}
+              >
+                {GL_ACCOUNT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="account-normal">Normal balance</label>
+              <select
+                id="account-normal"
+                value={accountNormal}
+                onChange={(e) => setAccountNormal(e.target.value as NormalBalance)}
+              >
+                <option value="DEBIT" disabled={normalBalanceFor(accountType) !== "DEBIT"}>
+                  DEBIT
+                </option>
+                <option value="CREDIT" disabled={normalBalanceFor(accountType) !== "CREDIT"}>
+                  CREDIT
+                </option>
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="account-parent">Parent account</label>
+              <select id="account-parent" value={accountParentId} onChange={(e) => setAccountParentId(e.target.value)}>
+                <option value="">None</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} — {account.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="button" className={styles.primaryButton} onClick={() => void createAccount()}>
+              Create account
+            </button>
+          </div>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Code</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Normal balance</th>
+                  <th scope="col">Parent</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5}>No active accounts yet.</td>
+                  </tr>
+                ) : (
+                  accounts.map((account) => {
+                    const parent = accounts.find((row) => row.id === account.parentAccountId);
+                    return (
+                      <tr key={account.id}>
+                        <td>{account.code}</td>
+                        <td>{account.name}</td>
+                        <td>{account.accountType}</td>
+                        <td>{account.normalBalance}</td>
+                        <td>{parent ? `${parent.code} — ${parent.name}` : "—"}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {!loading && tab === "Ledger setup" && (
         <section aria-labelledby="admin-ledger-heading">
           <h2 id="admin-ledger-heading" className={styles.heading}>
@@ -816,6 +966,9 @@ export function AdminWorkspace() {
           <div className={styles.toolbar}>
             <div className={styles.field}>
               <label htmlFor="ledger-bank">Organization bank account</label>
+              <p className={styles.subheading}>
+                This maps an existing GL account as the organization bank account. Create it on the Accounts tab first.
+              </p>
               <select
                 id="ledger-bank"
                 value={ledgerBankId}
@@ -885,6 +1038,16 @@ export function AdminWorkspace() {
             </button>
           </div>
         </section>
+      )}
+      {!loading && tab === "Users" && usersTabVisible(capabilities) && organizationId && (
+        <UsersSection
+          canCreate={canOrgAdmin}
+          organizationId={organizationId}
+          organizationSlug={accessContext.organizations.find((org) => org.organizationId === organizationId)?.slug ?? ""}
+          businesses={businesses}
+          sessionId={sessionId}
+          scope={scope}
+        />
       )}
     </div>
   );

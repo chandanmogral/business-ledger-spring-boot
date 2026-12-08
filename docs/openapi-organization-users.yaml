@@ -1,0 +1,82 @@
+openapi: 3.0.3
+info:
+  title: Business Ledger API — organization users
+  version: 0.6.1
+  description: |
+    Organization administrators provision password accounts. Business administrators can list only
+    the users attached to businesses they administer. Ledger scope ALL preserves existing
+    business-wide access. SELECTED assignments are limited to the listed ledgers.
+    The password is never returned. There is no email reset.
+paths:
+  /api/v1/organizations/{organizationId}/users:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List organization users visible to the caller
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Members and the caller's visible business assignments. No password hashes.
+        "403":
+          description: Caller is not an organization admin or business admin
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Provision a member with a password and selected ledgers
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, phonePrimary, email, addressLine1, city, stateRegion, postalCode, username, password, assignments]
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                phonePrimary: { type: string }
+                phoneSecondary: { type: string }
+                email: { type: string, format: email }
+                addressLine1: { type: string }
+                addressLine2: { type: string }
+                city: { type: string }
+                stateRegion: { type: string }
+                postalCode: { type: string }
+                username: { type: string }
+                password: { type: string, format: password, minLength: 12 }
+                assignments:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [businessId, role, ledgerIds]
+                    properties:
+                      businessId: { type: string, format: uuid }
+                      role: { type: string, enum: [LEDGER_VIEWER, LEDGER_LOGGER] }
+                      ledgerIds:
+                        type: array
+                        minItems: 1
+                        items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Created identity. passwordChangeRequired is true. The password is omitted.
+        "400":
+          description: Generic validation or identity conflict
+        "403":
+          description: Caller is not an organization admin, or a ledger does not belong to the business
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

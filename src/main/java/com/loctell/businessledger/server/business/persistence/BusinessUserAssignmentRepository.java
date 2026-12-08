@@ -38,7 +38,7 @@ public class BusinessUserAssignmentRepository {
     public List<AssignmentRow> listActiveForUser(UUID organizationId, UUID userId) {
         return jdbc.sql(
                         """
-                        SELECT business_id, business_role
+                        SELECT business_id, business_role, ledger_scope
                         FROM app.business_user_assignment
                         WHERE organization_id = :organizationId
                           AND user_id = :userId
@@ -49,11 +49,83 @@ public class BusinessUserAssignmentRepository {
                 .param("organizationId", organizationId)
                 .param("userId", userId)
                 .query((rs, rowNum) ->
-                        new AssignmentRow(rs.getObject("business_id", UUID.class), BusinessRole.valueOf(rs.getString("business_role"))))
+                        new AssignmentRow(
+                                rs.getObject("business_id", UUID.class),
+                                BusinessRole.valueOf(rs.getString("business_role")),
+                                rs.getString("ledger_scope")))
                 .list();
     }
 
-    public record AssignmentRow(UUID businessId, BusinessRole businessRole) {}
+    public Optional<ScopedAssignment> findActiveScoped(UUID organizationId, UUID userId, UUID businessId) {
+        return jdbc.sql(
+                        """
+                        SELECT business_role, ledger_scope
+                        FROM app.business_user_assignment
+                        WHERE organization_id = :organizationId
+                          AND user_id = :userId
+                          AND business_id = :businessId
+                          AND status = 'ACTIVE'
+                          AND revoked_at IS NULL
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .param("businessId", businessId)
+                .query((rs, rowNum) ->
+                        new ScopedAssignment(
+                                BusinessRole.valueOf(rs.getString("business_role")), rs.getString("ledger_scope")))
+                .optional();
+    }
+
+    public boolean selectedLedgerContains(UUID organizationId, UUID userId, UUID businessId, UUID ledgerId) {
+        return jdbc.sql(
+                        """
+                        SELECT 1
+                        FROM app.business_assignment_ledger
+                        WHERE organization_id = :organizationId
+                          AND user_id = :userId
+                          AND business_id = :businessId
+                          AND ledger_id = :ledgerId
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .param("businessId", businessId)
+                .param("ledgerId", ledgerId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    public void assignSelected(
+            UUID organizationId, UUID businessId, UUID userId, BusinessRole role, List<UUID> ledgerIds) {
+        jdbc.sql(
+                        """
+                        INSERT INTO app.business_user_assignment (
+                          organization_id, business_id, user_id, business_role, status, ledger_scope
+                        ) VALUES (:organizationId, :businessId, :userId, :role, 'ACTIVE', 'SELECTED')
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .param("role", role.name())
+                .update();
+        for (UUID ledgerId : ledgerIds) {
+            jdbc.sql(
+                            """
+                            INSERT INTO app.business_assignment_ledger (
+                              organization_id, business_id, user_id, ledger_id
+                            ) VALUES (:organizationId, :businessId, :userId, :ledgerId)
+                            """)
+                    .param("organizationId", organizationId)
+                    .param("businessId", businessId)
+                    .param("userId", userId)
+                    .param("ledgerId", ledgerId)
+                    .update();
+        }
+    }
+
+    public record AssignmentRow(UUID businessId, BusinessRole businessRole, String ledgerScope) {}
+
+    public record ScopedAssignment(BusinessRole businessRole, String ledgerScope) {}
 
     public List<AssignmentDetailRow> listActiveForBusiness(UUID organizationId, UUID businessId) {
         return jdbc.sql(

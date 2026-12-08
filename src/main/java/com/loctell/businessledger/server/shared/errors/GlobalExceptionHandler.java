@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.shared.errors;
 
+import com.loctell.businessledger.server.identity.password.PasswordLoginLockedException;
 import com.loctell.businessledger.server.identity.session.SessionTokenService;
 import com.loctell.businessledger.server.identity.webauthn.WebAuthnPasskeyService;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
@@ -64,6 +65,11 @@ public class GlobalExceptionHandler {
                         ? "Invitation failed"
                         : "Authentication failed";
         return buildResponse(HttpStatus.UNAUTHORIZED, "Unauthorized", message, request);
+    }
+
+    @ExceptionHandler(PasswordLoginLockedException.class)
+    public ResponseEntity<ApiErrorResponse> handlePasswordLock(PasswordLoginLockedException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", "Authentication failed", request);
     }
 
     @ExceptionHandler({AuthorizationService.AuthorizationException.class, CurrentUserProvider.UnauthorizedException.class})

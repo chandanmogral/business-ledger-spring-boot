@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.business.idempotency;
 
+import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -50,6 +51,27 @@ public final class AdminRequestCanonicalizer {
                         + len(displayName)
                         + '|'
                         + len(role));
+    }
+
+    public static String provisionCanonical(
+            UUID organizationId,
+            String email,
+            String username,
+            String password,
+            String firstName,
+            String lastName,
+            List<String> assignmentParts) {
+        StringBuilder canonical = new StringBuilder();
+        canonical.append("PROVISION_USER|").append(organizationId).append('|');
+        canonical.append(len(email)).append('|');
+        canonical.append(len(username)).append('|');
+        canonical.append(len(password)).append('|');
+        canonical.append(len(firstName)).append('|');
+        canonical.append(len(lastName)).append('|');
+        List<String> sorted = assignmentParts == null ? List.of() : assignmentParts.stream().sorted().toList();
+        canonical.append(sorted.size()).append('|');
+        sorted.forEach(part -> canonical.append(part).append(';'));
+        return canonical.toString();
     }
 
     private static String len(String value) {

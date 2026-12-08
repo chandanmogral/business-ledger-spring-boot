@@ -115,7 +115,34 @@ public class LedgerRepository {
                          AND a.revoked_at IS NULL
                         WHERE l.organization_id = :orgId
                           AND l.status = 'ACTIVE'
-                          AND (g.id IS NOT NULL OR a.id IS NOT NULL)
+                          AND (
+                            (a.id IS NOT NULL AND a.ledger_scope = 'ALL')
+                            OR (
+                              a.id IS NOT NULL
+                              AND a.ledger_scope = 'SELECTED'
+                              AND EXISTS (
+                                SELECT 1
+                                FROM app.business_assignment_ledger s
+                                WHERE s.organization_id = l.organization_id
+                                  AND s.business_id = l.business_id
+                                  AND s.user_id = :userId
+                                  AND s.ledger_id = l.id
+                              )
+                            )
+                            OR (
+                              g.id IS NOT NULL
+                              AND NOT EXISTS (
+                                SELECT 1
+                                FROM app.business_user_assignment sel
+                                WHERE sel.organization_id = l.organization_id
+                                  AND sel.business_id = l.business_id
+                                  AND sel.user_id = :userId
+                                  AND sel.status = 'ACTIVE'
+                                  AND sel.revoked_at IS NULL
+                                  AND sel.ledger_scope = 'SELECTED'
+                              )
+                            )
+                          )
                         ORDER BY l.display_name ASC, l.id ASC
                         """)
                 .param("orgId", organizationId)

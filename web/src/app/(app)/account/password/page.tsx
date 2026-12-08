@@ -1,0 +1,139 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
+import { rememberPasswordReminderSkipped } from "@/lib/auth/password-reminder";
+import { performPasskeySignIn } from "@/lib/client/passkey-auth";
+import { getCsrfToken } from "@/lib/client/session-client";
+import styles from "./password.module.css";
+
+export default function PasswordChangePage() {
+  const router = useRouter();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const csrf = getCsrfToken();
+    if (!csrf) {
+      setMessage("Refresh the page and try again.");
+      return;
+    }
+    setWorking(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/bff/auth/password/change", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      if (!response.ok) {
+        setMessage(response.status === 400 ? "Choose a different password of at least 12 characters." : "Password change failed.");
+        return;
+      }
+      const body = (await response.json()) as { realm?: string };
+      router.replace(body.realm === "platform" ? "/platform" : "/");
+      router.refresh();
+    } catch {
+      setMessage("Password change failed.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <main className={styles.page}>
+      <h1>Change password</h1>
+      <p>
+        Change the initial password before continuing, or skip for this sign-in only. Skip does not clear the
+        requirement. The reminder returns on the next sign-in. Later changes accept the current password or a passkey
+        already registered to this account. There is no email reset.
+      </p>
+      <form className={styles.form} onSubmit={(event) => void onSubmit(event)}>
+        <label>
+          Current password
+          <input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+        </label>
+        <label>
+          New password
+          <input type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+        </label>
+        <button type="submit" disabled={working}>
+          {working ? "Saving…" : "Save password"}
+        </button>
+        {message ? <p role="status">{message}</p> : null}
+      </form>
+      <button type="button" className={styles.secondary} disabled={working} onClick={() => void onPasskeyChange()}>
+        Confirm with passkey instead
+      </button>
+      <button type="button" className={styles.secondary} disabled={working} onClick={() => void onSkip()}>
+        Skip for now
+      </button>
+    </main>
+  );
+
+  async function onSkip() {
+    const csrf = getCsrfToken();
+    if (!csrf) {
+      setMessage("Refresh the page and try again.");
+      return;
+    }
+    setWorking(true);
+    const response = await fetch("/api/bff/auth/password/reminder/skip", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrf },
+    });
+    if (!response.ok) {
+      setWorking(false);
+      setMessage("Could not skip the reminder.");
+      return;
+    }
+    const session = await fetch("/api/bff/session", { credentials: "same-origin", cache: "no-store" });
+    if (session.ok) {
+      const body = (await session.json()) as { sessionId?: string };
+      if (body.sessionId) {
+        rememberPasswordReminderSkipped(window.sessionStorage, body.sessionId);
+      }
+    }
+    router.replace("/");
+    router.refresh();
+  }
+
+  async function onPasskeyChange() {
+    const csrf = getCsrfToken();
+    if (!csrf || newPassword.length < 12) {
+      setMessage("Enter a new password of at least 12 characters, then confirm with a passkey.");
+      return;
+    }
+    setWorking(true);
+    setMessage(null);
+    try {
+      const proof = await performPasskeySignIn();
+      const response = await fetch("/api/bff/auth/password/change", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({
+          newPassword,
+          passkeyChallengeId: proof.challengeId,
+          passkeyAssertion: proof.assertion,
+        }),
+      });
+      if (!response.ok) {
+        setMessage("Password change failed. First login still requires the current password.");
+        return;
+      }
+      const body = (await response.json()) as { realm?: string };
+      router.replace(body.realm === "platform" ? "/platform" : "/");
+      router.refresh();
+    } catch {
+      setMessage("Password change failed.");
+    } finally {
+      setWorking(false);
+    }
+  }
+}

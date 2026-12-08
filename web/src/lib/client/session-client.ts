@@ -1,5 +1,6 @@
 "use client";
 
+import { clearPasswordReminderSkip } from "@/lib/auth/password-reminder";
 import { clearAllAdminCreateAttempts } from "./admin-create-attempt";
 import { clearAllExportCreateAttempts } from "@/lib/reports/export-attempt";
 
@@ -27,6 +28,7 @@ export async function signOut(router: ClientRouter): Promise<void> {
     headers: csrf ? { "X-CSRF-Token": csrf } : {},
   });
   clearCsrfToken();
+  clearPasswordReminderSkip(window.sessionStorage);
   clearAllAdminCreateAttempts(window.sessionStorage);
   clearAllExportCreateAttempts(window.sessionStorage);
   router.push("/sign-in");

@@ -30,6 +30,12 @@ business-ledger:
       user-display-name: ${LOCAL_ONLY_BOOTSTRAP_USER_DISPLAY_NAME:Local Developer}
       organization-name: ${LOCAL_ONLY_BOOTSTRAP_ORG_NAME:Local Org}
       organization-slug: ${LOCAL_ONLY_BOOTSTRAP_ORG_SLUG:local-org}
+    platform-bootstrap:
+      enabled: ${PLATFORM_BOOTSTRAP_ENABLED:false}
+      username: ${PLATFORM_BOOTSTRAP_USERNAME:admin}
+      password: ${PLATFORM_BOOTSTRAP_PASSWORD:}
+      email: ${PLATFORM_BOOTSTRAP_EMAIL:platform-admin@loctell.invalid}
+      display-name: ${PLATFORM_BOOTSTRAP_DISPLAY_NAME:Loctell Platform Admin}
   security:
     webauthn:
       rp-id: ${WEBAUTHN_RP_ID:localhost}

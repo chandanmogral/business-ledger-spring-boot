@@ -86,6 +86,16 @@ public class AuthorizationService {
         if (membership.orgRole() == OrgRole.ORG_ADMIN) {
             return;
         }
+        switch (selectedAssignmentDecision(
+                organizationId, userId, ledger, BusinessCapabilityMatrix.rolesGrantingLedgerRead()::contains)) {
+            case ALLOW -> {
+                return;
+            }
+            case DENY -> throw AuthorizationException.forbidden();
+            case INHERIT -> {
+                // ALL assignments and users without a selected scope keep grant-or-role behavior.
+            }
+        }
         if (ledgerAccessGrantRepository.findActiveGrant(organizationId, userId, ledgerId).isPresent()) {
             return;
         }
@@ -103,6 +113,16 @@ public class AuthorizationService {
                 .orElseThrow(AuthorizationException::forbidden);
         if (membership.orgRole() == OrgRole.ORG_ADMIN) {
             return;
+        }
+        switch (selectedAssignmentDecision(
+                organizationId, userId, ledger, BusinessCapabilityMatrix.rolesGrantingLedgerPost()::contains)) {
+            case ALLOW -> {
+                return;
+            }
+            case DENY -> throw AuthorizationException.forbidden();
+            case INHERIT -> {
+                // fall through
+            }
         }
         var grant = ledgerAccessGrantRepository.findActiveGrant(organizationId, userId, ledgerId);
         if (grant.isPresent()) {
@@ -125,6 +145,16 @@ public class AuthorizationService {
                 .orElseThrow(AuthorizationException::forbidden);
         if (membership.orgRole() == OrgRole.ORG_ADMIN) {
             return;
+        }
+        switch (selectedAssignmentDecision(
+                organizationId, userId, ledger, BusinessCapabilityMatrix.rolesGrantingLedgerManage()::contains)) {
+            case ALLOW -> {
+                return;
+            }
+            case DENY -> throw AuthorizationException.forbidden();
+            case INHERIT -> {
+                // fall through
+            }
         }
         var grant = ledgerAccessGrantRepository.findActiveGrant(organizationId, userId, ledgerId);
         if (grant.isPresent()) {
@@ -271,6 +301,36 @@ public class AuthorizationService {
             throw AuthorizationException.forbidden();
         }
         return ledger;
+    }
+
+    private enum ScopeDecision {
+        ALLOW,
+        DENY,
+        INHERIT
+    }
+
+    /**
+     * SELECTED assignments are a ceiling: the ledger must be listed and the business role must allow the action.
+     * A legacy ledger grant cannot add another ledger or a stronger action. ALL assignments inherit the previous
+     * grant-or-role rules.
+     */
+    private ScopeDecision selectedAssignmentDecision(
+            UUID organizationId,
+            UUID userId,
+            LedgerRepository.LedgerRow ledger,
+            java.util.function.Predicate<BusinessRole> roleAllows) {
+        if (ledger.businessId() == null) {
+            return ScopeDecision.INHERIT;
+        }
+        var scoped = businessUserAssignmentRepository.findActiveScoped(organizationId, userId, ledger.businessId());
+        if (scoped.isEmpty() || !"SELECTED".equals(scoped.get().ledgerScope())) {
+            return ScopeDecision.INHERIT;
+        }
+        if (!businessUserAssignmentRepository.selectedLedgerContains(
+                organizationId, userId, ledger.businessId(), ledger.id())) {
+            return ScopeDecision.DENY;
+        }
+        return roleAllows.test(scoped.get().businessRole()) ? ScopeDecision.ALLOW : ScopeDecision.DENY;
     }
 
     private boolean businessRoleGrantsLedgerRead(UUID organizationId, UUID userId, LedgerRepository.LedgerRow ledger) {

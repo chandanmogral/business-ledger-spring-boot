@@ -67,6 +67,7 @@ class V14BusinessBackfillMigrationIntegrationTest {
         assertAssignmentRole(MANAGER_ID, LEDGER_A, BusinessRole.LEDGER_LOGGER.name());
         assertAssignmentRole(VIEWER_ID, LEDGER_B, BusinessRole.LEDGER_VIEWER.name());
         assertThat(assignmentExists(NOGRANT_ID, LEDGER_A)).isFalse();
+        migrateToLatest();
 
         jdbc.sql(
                         """
@@ -106,6 +107,15 @@ class V14BusinessBackfillMigrationIntegrationTest {
                         .target(version)
                         .load();
         flyway.migrate();
+    }
+
+    private void migrateToLatest() {
+        Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration")
+                .placeholders(Map.of("web_bff_role_password", WebBffRolePasswordPolicy.TEST_DEFAULT))
+                .load()
+                .migrate();
     }
 
     private void seedPreV14Data() {

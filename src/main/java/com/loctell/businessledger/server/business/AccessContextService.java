@@ -54,11 +54,10 @@ public class AccessContextService {
         boolean orgAdmin = membership.orgRole() == OrgRole.ORG_ADMIN;
         List<BusinessUserAssignmentRepository.AssignmentRow> assignments =
                 assignmentRepository.listActiveForUser(organizationId, userId);
-        Map<UUID, BusinessRole> roleByBusiness =
+        Map<UUID, BusinessUserAssignmentRepository.AssignmentRow> assignmentByBusiness =
                 assignments.stream()
                         .collect(Collectors.toMap(
-                                BusinessUserAssignmentRepository.AssignmentRow::businessId,
-                                BusinessUserAssignmentRepository.AssignmentRow::businessRole));
+                                BusinessUserAssignmentRepository.AssignmentRow::businessId, row -> row));
         List<BusinessRepository.BusinessRow> businesses =
                 businessRepository.listAccessibleToUser(organizationId, userId, orgAdmin);
         Map<UUID, Boolean> managerGrantByBusiness = new HashMap<>();
@@ -76,14 +75,17 @@ public class AccessContextService {
         businesses.forEach(b -> businessIds.add(b.id()));
         List<BusinessAccessView> businessViews = businesses.stream()
                 .map(b -> {
-                    BusinessRole role = orgAdmin ? null : roleByBusiness.get(b.id());
+                    BusinessUserAssignmentRepository.AssignmentRow assignment =
+                            orgAdmin ? null : assignmentByBusiness.get(b.id());
+                    BusinessRole role = assignment == null ? null : assignment.businessRole();
                     Set<String> businessCaps = new LinkedHashSet<>();
                     if (orgAdmin) {
                         businessCaps.addAll(BusinessCapabilityMatrix.capabilitiesForOrgAdmin());
                     } else if (role != null) {
                         businessCaps.addAll(BusinessCapabilityMatrix.capabilitiesForBusinessRole(role));
                     }
-                    if (Boolean.TRUE.equals(managerGrantByBusiness.get(b.id()))) {
+                    boolean selectedScope = assignment != null && "SELECTED".equals(assignment.ledgerScope());
+                    if (!selectedScope && Boolean.TRUE.equals(managerGrantByBusiness.get(b.id()))) {
                         mergeLegacyManagerGrantCapabilities(businessCaps);
                     }
                     return new BusinessAccessView(

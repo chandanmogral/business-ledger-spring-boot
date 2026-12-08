@@ -29,6 +29,7 @@ public class OrganizationMembershipRepository {
                           AND m.user_id = :userId
                           AND m.status = 'ACTIVE'
                           AND o.status = 'ACTIVE'
+                          AND o.system_reserved = FALSE
                         """)
                 .param("organizationId", organizationId)
                 .param("userId", userId)
@@ -44,6 +45,7 @@ public class OrganizationMembershipRepository {
                         FROM app.organization_membership m
                         JOIN app.organization o ON o.id = m.organization_id
                         WHERE m.user_id = :userId AND m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+                          AND o.system_reserved = FALSE
                         ORDER BY o.name
                         """)
                 .param("userId", userId)

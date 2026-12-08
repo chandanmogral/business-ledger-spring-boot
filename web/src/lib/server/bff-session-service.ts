@@ -39,6 +39,9 @@ export type StoredCredentials = {
   accessToken: string;
   accessExpiresAt: string;
   refreshToken: string;
+  passwordChangeRequired?: boolean;
+  passwordReminderDismissed?: boolean;
+  realm?: "tenant" | "platform";
 };
 
 export type SafeSessionView =
@@ -59,6 +62,9 @@ export type SafeSessionView =
       absoluteExpiresAt: string;
       idleExpiresAt: string;
       sessionId: string;
+      passwordChangeRequired?: boolean;
+      passwordReminderDismissed?: boolean;
+      realm?: "tenant" | "platform";
     };
 
 function encryptCredentials(credentials: StoredCredentials): Buffer {
@@ -82,6 +88,7 @@ function accessNeedsRefresh(credentials: StoredCredentials, skewSeconds = 30): b
 export async function createBffSessionAfterPasskey(
   me: SpringMeResponse,
   tokens: SpringTokenResponse,
+  flags?: { passwordChangeRequired?: boolean; realm?: "tenant" | "platform" },
 ): Promise<{
   sessionToken: string;
   csrfToken: string;
@@ -100,6 +107,8 @@ export async function createBffSessionAfterPasskey(
     accessToken: tokens.accessToken,
     accessExpiresAt: tokens.accessExpiresAt,
     refreshToken: tokens.refreshToken,
+    passwordChangeRequired: flags?.passwordChangeRequired === true,
+    realm: flags?.realm === "platform" ? "platform" : "tenant",
   };
   const createdAt = new Date();
   const row = await insertBffSession({
@@ -131,8 +140,33 @@ export async function createBffSessionAfterPasskey(
       absoluteExpiresAt: absolute,
       idleExpiresAt: idle,
       sessionId: row.id,
+      passwordChangeRequired: credentials.passwordChangeRequired === true,
+      realm: credentials.realm,
     },
   };
+}
+
+export async function replaceBffSessionCredentials(
+  sessionId: string,
+  tokens: SpringTokenResponse,
+  flags: { passwordChangeRequired: boolean; realm: "tenant" | "platform" },
+): Promise<void> {
+  const next: StoredCredentials = {
+    accessToken: tokens.accessToken,
+    accessExpiresAt: tokens.accessExpiresAt,
+    refreshToken: tokens.refreshToken,
+    passwordChangeRequired: flags.passwordChangeRequired,
+    realm: flags.realm,
+  };
+  await updateBffSessionCredentials(sessionId, encryptCredentials(next), getBffServerConfig().sessionEncryptionKeyId);
+}
+
+export async function dismissPasswordReminder(sessionId: string, credentials: StoredCredentials): Promise<void> {
+  const next: StoredCredentials = {
+    ...credentials,
+    passwordReminderDismissed: true,
+  };
+  await updateBffSessionCredentials(sessionId, encryptCredentials(next), getBffServerConfig().sessionEncryptionKeyId);
 }
 
 export async function loadSessionByCookieToken(sessionToken: string): Promise<BffSessionRow | null> {
@@ -189,6 +223,9 @@ export async function resolveSessionView(
       absoluteExpiresAt: refreshedRow.absoluteExpiresAt.toISOString(),
       idleExpiresAt: refreshedRow.idleExpiresAt.toISOString(),
       sessionId: refreshedRow.id,
+      passwordChangeRequired: credentials.passwordChangeRequired === true,
+      passwordReminderDismissed: credentials.passwordReminderDismissed === true,
+      realm: credentials.realm === "platform" ? "platform" : "tenant",
     },
   };
 }
@@ -234,6 +271,9 @@ async function ensureFreshAccessToken(
       accessToken: rotated.accessToken,
       accessExpiresAt: rotated.accessExpiresAt,
       refreshToken: rotated.refreshToken,
+      passwordChangeRequired: current.passwordChangeRequired,
+      passwordReminderDismissed: current.passwordReminderDismissed,
+      realm: current.realm,
     };
     await updateBffSessionCredentials(
       row.id,

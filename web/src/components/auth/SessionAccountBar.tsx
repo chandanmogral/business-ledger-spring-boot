@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo } from "react";
 import { getCsrfToken, rememberCsrfToken, signOut } from "@/lib/client/session-client";
@@ -10,6 +11,7 @@ type SessionAccountBarProps = {
   loginEmail: string;
   idleExpiresAt: string;
   absoluteExpiresAt: string;
+  platform?: boolean;
 };
 
 export function SessionAccountBar(props: SessionAccountBarProps) {
@@ -65,6 +67,11 @@ export function SessionAccountBar(props: SessionAccountBarProps) {
       <span className={styles.timer} title={`Absolute limit ${props.absoluteExpiresAt}`}>
         Idle ~{idleLabel}
       </span>
+      {props.platform ? (
+        <Link className={styles.signOut} href="/platform">
+          Platform
+        </Link>
+      ) : null}
       <button type="button" className={styles.signOut} onClick={() => void signOut(router)}>
         Sign out
       </button>

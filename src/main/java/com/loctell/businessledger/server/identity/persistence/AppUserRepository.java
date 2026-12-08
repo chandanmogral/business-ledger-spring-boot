@@ -28,6 +28,37 @@ public class AppUserRepository {
                 .optional();
     }
 
+    public Optional<AppUser> findByUsernameOrEmail(String identifier) {
+        String normalized = identifier.trim().toLowerCase();
+        Optional<AppUser> byEmail = findByLoginEmailNormalized(normalized);
+        Optional<AppUser> byUsername =
+                jdbc.sql(
+                                """
+                                SELECT id, login_email, display_name, status, created_at, updated_at
+                                FROM app.app_user
+                                WHERE login_username IS NOT NULL AND lower(login_username) = :username
+                                """)
+                        .param("username", normalized)
+                        .query(AppUserRowMapper.INSTANCE)
+                        .optional();
+        if (byEmail.isPresent() && byUsername.isPresent() && !byEmail.get().id().equals(byUsername.get().id())) {
+            return Optional.empty();
+        }
+        return byUsername.isPresent() ? byUsername : byEmail;
+    }
+
+    public void setLoginUsername(UUID userId, String username) {
+        jdbc.sql(
+                        """
+                        UPDATE app.app_user
+                        SET login_username = :username, updated_at = NOW()
+                        WHERE id = :id
+                        """)
+                .param("username", username.trim().toLowerCase())
+                .param("id", userId)
+                .update();
+    }
+
     public Optional<AppUser> findByLoginEmailNormalized(String normalizedEmail) {
         return jdbc.sql(
                         """

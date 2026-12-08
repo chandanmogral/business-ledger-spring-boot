@@ -39,6 +39,15 @@ public class ProductionSecurityValidator {
             throw new IllegalStateException(
                     "LOCAL_ONLY bootstrap must not be enabled outside the local profile");
         }
+        if (truthy(environment.getProperty("PLATFORM_BOOTSTRAP_ENABLED"))) {
+            throw new IllegalStateException(
+                    "PLATFORM_BOOTSTRAP_ENABLED must not be set outside the local profile");
+        }
+        if (org.springframework.util.StringUtils.hasText(environment.getProperty("PLATFORM_BOOTSTRAP_PASSWORD"))
+                || org.springframework.util.StringUtils.hasText(environment.getProperty("PLATFORM_BOOTSTRAP_USERNAME"))) {
+            throw new IllegalStateException(
+                    "Platform bootstrap credentials must not be set outside the local profile");
+        }
         String enrollmentToken = environment.getProperty("LOCAL_ONLY_BOOTSTRAP_ENROLLMENT_TOKEN", "");
         if (enrollmentToken != null && !enrollmentToken.isBlank()) {
             throw new IllegalStateException(
@@ -66,5 +75,9 @@ public class ProductionSecurityValidator {
         }
         String bffDbPassword = environment.getProperty("WEB_BFF_DB_PASSWORD", "");
         WebBffRolePasswordPolicy.resolveForProfileMode(SpringProfilePolicy.Mode.DEPLOYMENT, bffDbPassword);
+    }
+
+    private static boolean truthy(String value) {
+        return value != null && (value.equalsIgnoreCase("true") || value.equals("1"));
     }
 }

@@ -14,6 +14,18 @@ public class PlatformAdminGrantRepository {
         this.jdbc = jdbc;
     }
 
+    public void grant(UUID userId) {
+        jdbc.sql(
+                        """
+                        INSERT INTO app.platform_admin_grant (user_id, enabled)
+                        VALUES (:userId, TRUE)
+                        ON CONFLICT (user_id) DO UPDATE
+                        SET enabled = TRUE, revoked_at = NULL, granted_at = NOW()
+                        """)
+                .param("userId", userId)
+                .update();
+    }
+
     public boolean isActivePlatformAdmin(UUID userId) {
         return Boolean.TRUE.equals(jdbc.sql(
                         """

@@ -79,10 +79,13 @@ vi.mock("./spring-api", () => ({
   },
 }));
 
+import { POST as createAccount } from "@/app/api/bff/admin/accounts/route";
 import { POST as createBusiness } from "@/app/api/bff/admin/businesses/route";
 import { POST as createLedger } from "@/app/api/bff/admin/ledgers/route";
+import { springAccessContext } from "./spring-api";
 import { GET as listInvitations, POST as createInvitation } from "@/app/api/bff/admin/invitations/route";
 import { POST as assignUser } from "@/app/api/bff/admin/businesses/[businessId]/assignments/route";
+import { GET as listUsers, POST as createUser } from "@/app/api/bff/admin/users/route";
 
 function sessionRow(): BffSessionRow {
   const created = new Date();
@@ -198,6 +201,116 @@ describe("admin BFF create routes", () => {
     expect(JSON.stringify(listedBody)).not.toContain("once");
   });
 
+  it("rejects account create without a session, a valid origin, or CSRF", async () => {
+    const badOrigin = await createAccount(
+      requestFor("/api/bff/admin/accounts", { code: "1000", name: "Bank", accountType: "ASSET", normalBalance: "DEBIT" }, { origin: "https://evil.example" }),
+    );
+    expect(badOrigin.status).toBe(403);
+    expect(badOrigin.headers.get("Cache-Control")).toBe("no-store");
+    expect(fetch).not.toHaveBeenCalled();
+
+    const missingCsrf = await createAccount(
+      requestFor("/api/bff/admin/accounts", { code: "1000", name: "Bank", accountType: "ASSET", normalBalance: "DEBIT" }, { "x-csrf-token": "" }),
+    );
+    expect(missingCsrf.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+
+    getSessionTokenOrNull.mockResolvedValue(null);
+    const missingSession = await createAccount(
+      requestFor("/api/bff/admin/accounts", { code: "1000", name: "Bank", accountType: "ASSET", normalBalance: "DEBIT" }),
+    );
+    expect(missingSession.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not let a non-org-admin create an account", async () => {
+    vi.mocked(springAccessContext).mockResolvedValueOnce({
+      userId: "user-1",
+      organizations: [
+        {
+          organizationId: "org-1",
+          name: "Org",
+          slug: "org",
+          orgRole: "MEMBER",
+          organizationCapabilities: [],
+          capabilities: [],
+          businesses: [
+            {
+              businessId: BUSINESS_ID,
+              name: "Shop",
+              status: "ACTIVE",
+              businessRole: "BUSINESS_ADMIN",
+              capabilities: ["admin.business"],
+            },
+          ],
+        },
+      ],
+    });
+    const response = await createAccount(
+      requestFor("/api/bff/admin/accounts", { code: "1000", name: "Bank", accountType: "ASSET", normalBalance: "DEBIT" }),
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: "Forbidden" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid account body before Spring and forwards only documented fields", async () => {
+    const invalid = await createAccount(
+      requestFor("/api/bff/admin/accounts", { code: "4000", name: "Sales", accountType: "REVENUE", normalBalance: "DEBIT", seed: true }),
+    );
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.get("Cache-Control")).toBe("no-store");
+    expect(await invalid.json()).toEqual({ error: "Validation failed" });
+    expect(fetch).not.toHaveBeenCalled();
+
+    const parentId = "33333333-3333-4333-8333-333333333333";
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: "44444444-4444-4444-8444-444444444444",
+          code: "1000",
+          name: "Bank",
+          accountType: "ASSET",
+          normalBalance: "DEBIT",
+          parentAccountId: parentId,
+          status: "ACTIVE",
+        }),
+        { status: 200 },
+      ),
+    );
+    const created = await createAccount(
+      requestFor("/api/bff/admin/accounts", {
+        code: " 1000 ",
+        name: " Bank ",
+        accountType: "ASSET",
+        normalBalance: "DEBIT",
+        parentAccountId: parentId,
+      }),
+    );
+    expect(created.status).toBe(200);
+    expect(created.headers.get("Cache-Control")).toBe("no-store");
+    const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://127.0.0.1:8080/api/v1/organizations/org-1/accounts");
+    expect(JSON.parse(String(init.body))).toEqual({
+      code: "1000",
+      name: "Bank",
+      accountType: "ASSET",
+      normalBalance: "DEBIT",
+      parentAccountId: parentId,
+    });
+    expect(created.headers.get("Authorization")).toBeNull();
+
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: "Account code already exists in this organization" }), { status: 400 }),
+    );
+    const duplicate = await createAccount(
+      requestFor("/api/bff/admin/accounts", { code: "1000", name: "Bank", accountType: "ASSET", normalBalance: "DEBIT" }),
+    );
+    expect(duplicate.status).toBe(400);
+    expect(await duplicate.json()).toEqual({ error: "Validation failed" });
+  });
+
   it("rejects an assignment for a business outside scope before Spring", async () => {
     const response = await assignUser(
       requestFor("/api/bff/admin/businesses/33333333-3333-4333-8333-333333333333/assignments", {
@@ -208,5 +321,76 @@ describe("admin BFF create routes", () => {
     );
     expect(response.status).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("lets an organization admin create a user without forwarding confirmPassword", async () => {
+    const rejected = await createUser(
+      requestFor("/api/bff/admin/users", {
+        firstName: "Ada",
+        lastName: "Lovelace",
+        username: "ada",
+        password: "initial-password-1",
+        confirmPassword: "initial-password-1",
+        assignments: [],
+      }),
+    );
+    expect(rejected.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response(JSON.stringify({ userId: "user-9", username: "ada", passwordChangeRequired: true }), { status: 200 }),
+    );
+    const created = await createUser(
+      requestFor("/api/bff/admin/users", {
+        firstName: "Ada",
+        lastName: "Lovelace",
+        username: "ada",
+        password: "initial-password-1",
+        assignments: [],
+      }),
+    );
+    expect(created.status).toBe(200);
+    expect(created.headers.get("Cache-Control")).toBe("no-store");
+    expect(JSON.stringify(await created.json())).not.toContain("initial-password-1");
+    const init = (fetch as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1] as RequestInit;
+    expect(String(init.body)).not.toContain("confirmPassword");
+    expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBe("admin-key-12345678");
+    const retry = await createUser(
+      requestFor("/api/bff/admin/users", {
+        firstName: "Ada",
+        lastName: "Lovelace",
+        username: "ada",
+        password: "initial-password-1",
+        assignments: [],
+      }),
+    );
+    expect(retry.status).toBe(200);
+    expect((fetch as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toBe(
+      (fetch as ReturnType<typeof vi.fn>).mock.calls.at(-2)?.[0],
+    );
+  });
+
+  it("lets a business admin list users and blocks create", async () => {
+    vi.mocked(springAccessContext).mockResolvedValue({
+      userId: "user-1",
+      organizations: [
+        {
+          organizationId: "org-1",
+          name: "Org",
+          slug: "org",
+          orgRole: "MEMBER",
+          organizationCapabilities: ["admin.business"],
+          capabilities: ["admin.business"],
+          businesses: [{ businessId: BUSINESS_ID, name: "Shop", status: "ACTIVE", businessRole: "BUSINESS_ADMIN", capabilities: ["admin.business"] }],
+        },
+      ],
+    });
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response(JSON.stringify([{ userId: "user-2", displayName: "Ada", assignments: [] }]), { status: 200 }),
+    );
+    const listed = await listUsers(new Request("http://127.0.0.1:3000/api/bff/admin/users?org=org-1"));
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(await listed.json())).not.toContain("password");
+    const created = await createUser(requestFor("/api/bff/admin/users", { username: "ada", password: "initial-password-1" }));
+    expect(created.status).toBe(403);
   });
 });

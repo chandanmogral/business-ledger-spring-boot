@@ -54,6 +54,8 @@ public class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/passkey/authenticate/**")
                         .permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/password/login")
+                        .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/token/refresh")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/passkey/local-bootstrap/**")

@@ -13,8 +13,12 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
+import java.security.MessageDigest;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -36,6 +40,18 @@ public class JwtTokenService {
         var loaded = loadKeyPair(resourceLoader, securityProperties.jwt().signingKeyLocation());
         this.privateKey = loaded.privateKey();
         this.publicKey = loaded.publicKey();
+    }
+
+    /** Keyed digest for idempotency. The JWT private key never leaves this service. */
+    public byte[] hmacSha256(String payload) {
+        try {
+            byte[] key = MessageDigest.getInstance("SHA-256").digest(privateKey.getEncoded());
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException("HMAC-SHA256 unavailable", e);
+        }
     }
 
     public AccessTokenIssueResult issueAccessToken(UUID userId) {

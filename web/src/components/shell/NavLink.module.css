@@ -34,11 +34,6 @@
   font-weight: var(--bl-font-weight-bold);
 }
 
-.linkDisabled {
-  cursor: default;
-  opacity: 0.85;
-}
-
 .dot {
   width: 0.5rem;
   height: 0.5rem;

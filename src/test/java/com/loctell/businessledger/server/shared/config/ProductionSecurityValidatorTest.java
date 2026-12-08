@@ -174,6 +174,24 @@ class ProductionSecurityValidatorTest {
   }
 
   @Test
+  void rejectsPlatformBootstrapSettingsOutsideLocalProfile() {
+    var bootstrap = new LocalOnlyBootstrapProperties(false, "", "", "", "");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("production");
+    env.setProperty("PLATFORM_BOOTSTRAP_ENABLED", "true");
+    env.setProperty("PLATFORM_BOOTSTRAP_PASSWORD", "admin123");
+    var validator =
+        new ProductionSecurityValidator(
+            productionProps(List.of("https://login.example.com")),
+            bootstrap,
+            productionInvitationProps(),
+            env);
+    assertThatThrownBy(validator::validate)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("PLATFORM_BOOTSTRAP");
+  }
+
+  @Test
   void rejectsEnrollmentTokenOutsideLocalProfile() {
     var bootstrap =
         new LocalOnlyBootstrapProperties(false, "", "", "", "");

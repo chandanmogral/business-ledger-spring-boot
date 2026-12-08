@@ -106,7 +106,7 @@ public class OrganizationInvitationService {
         if (replay.isPresent()) {
             return replayInvitation(organizationId, replay.get(), idempotencyKey);
         }
-        CreatedInvitation created = insertInvitation(callerId, organizationId, inviteeEmail, displayName, proposedRole);
+        CreatedInvitation created = persistInvitation(callerId, organizationId, inviteeEmail, displayName, proposedRole);
         UUID resultId =
                 idempotencyGuard.registerOrReplay(
                         organizationId,
@@ -152,9 +152,15 @@ public class OrganizationInvitationService {
         }
     }
 
-    private CreatedInvitation insertInvitation(
+    @Transactional
+    public CreatedInvitation createInitialAdminInvitation(
+            UUID platformUserId, UUID organizationId, String inviteeEmail, String displayName) {
+        authorizationService.requirePlatformAdmin(platformUserId);
+        return persistInvitation(platformUserId, organizationId, inviteeEmail, displayName, OrgRole.ORG_ADMIN);
+    }
+
+    private CreatedInvitation persistInvitation(
             UUID callerId, UUID organizationId, String inviteeEmail, String displayName, OrgRole proposedRole) {
-        authorizationService.requireOrganizationAdmin(callerId, organizationId);
         ensureAssignableRole(proposedRole);
         var org = organizationRepository
                 .findById(organizationId)

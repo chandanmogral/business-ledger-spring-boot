@@ -43,6 +43,39 @@
   cursor: wait;
 }
 
+.form {
+  display: grid;
+  gap: var(--bl-space-3);
+  margin-top: var(--bl-space-5);
+}
+
+.label {
+  display: grid;
+  gap: var(--bl-space-1);
+  color: var(--bl-color-navy);
+  font-size: var(--bl-font-size-sm);
+  font-weight: var(--bl-font-weight-bold);
+}
+
+.input {
+  min-height: 2.75rem;
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-md);
+  padding: 0 var(--bl-space-3);
+  font: inherit;
+}
+
+.secondaryButton {
+  min-height: 3rem;
+  border: 1px solid var(--bl-color-navy);
+  border-radius: var(--bl-radius-md);
+  background: white;
+  color: var(--bl-color-navy);
+  font-size: var(--bl-font-size-md);
+  font-weight: var(--bl-font-weight-bold);
+  cursor: pointer;
+}
+
 .primaryButton:focus-visible {
   outline: var(--bl-focus-width) solid var(--bl-color-focus-ring);
   outline-offset: var(--bl-focus-offset);

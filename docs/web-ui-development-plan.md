@@ -250,6 +250,7 @@ Before implementing dependent UI flows, reconcile and update OpenAPI against act
 - [x] Implement org invitations and onboarding administration; show delivery status without exposing secrets.
 - [x] Keep org-wide settings/actions distinct from business-scoped controls.
 - [x] Provide confirmation, audit context, and safe empty states for access changes.
+- [x] Organization Users workspace provisions a password account with selected-ledger scope. See [web-phase6-admin.md](web-phase6-admin.md).
 
 **Exit criteria**
 

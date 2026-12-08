@@ -76,6 +76,52 @@ export function springPasskeyAuthenticateOptions(browserOrigin: string): Promise
   });
 }
 
+export function springPasswordLogin(
+  browserOrigin: string,
+  body: { username: string; organizationSlug: string; password: string },
+): Promise<SpringTokenResponse & { passwordChangeRequired?: boolean; realm?: string }> {
+  return springFetch("/api/v1/auth/password/login", {
+    method: "POST",
+    browserOrigin,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function springPlatformOrganizations(accessToken: string): Promise<unknown> {
+  return springFetch("/api/v1/platform/organizations", { method: "GET", accessToken });
+}
+
+export function springPlatformCreateOrganization(accessToken: string, body: unknown): Promise<unknown> {
+  return springFetch("/api/v1/platform/organizations", {
+    method: "POST",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function springPlatformUpdateOrganization(accessToken: string, organizationId: string, body: unknown): Promise<unknown> {
+  return springFetch(`/api/v1/platform/organizations/${organizationId}`, {
+    method: "PATCH",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function springPasswordChange(
+  accessToken: string,
+  body: { currentPassword?: string; newPassword: string; passkeyChallengeId?: string; passkeyAssertion?: unknown },
+): Promise<SpringTokenResponse> {
+  return springFetch("/api/v1/auth/password/change", {
+    method: "POST",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export function springPasskeyAuthenticateVerify(
   browserOrigin: string,
   body: { challengeId: string; assertion: unknown },

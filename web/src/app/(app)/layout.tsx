@@ -12,6 +12,7 @@ import {
   validateScopeSelection,
   capabilitiesWhileScopePending,
 } from "@/lib/server/access-context";
+import { shouldForcePasswordChange } from "@/lib/auth/password-reminder";
 
 function buildScopeQuery(scope: { organizationId: string | null; businessIds: string[] }): string {
   const params = new URLSearchParams();
@@ -46,6 +47,9 @@ export default async function AuthenticatedAppLayout({
   const headerStore = await headers();
   const pathname = headerStore.get("x-pathname") ?? "/";
   const search = headerStore.get("x-search") ?? "";
+  if (shouldForcePasswordChange(view) && pathname !== "/account/password") {
+    redirect("/account/password");
+  }
   const requestedScope = parseScopeFromSearch(search);
   const validated = validateScopeSelection(accessContext, requestedScope);
 
@@ -57,11 +61,14 @@ export default async function AuthenticatedAppLayout({
     redirect("/sign-in?expired=1");
   }
 
+  const platformOnly = view.realm === "platform" && accessContext.organizations.length === 0;
   const initialScope = validated.ok ? validated.scope : { organizationId: null, businessIds: [] };
-  const initialScopeStatus = validated.ok ? ("ok" as const) : ("forbidden" as const);
-  const initialCapabilities = validated.ok
-    ? validated.effectiveCapabilities
-    : capabilitiesWhileScopePending();
+  const initialScopeStatus = platformOnly ? ("ok" as const) : validated.ok ? ("ok" as const) : ("forbidden" as const);
+  const initialCapabilities = platformOnly
+    ? ["nav.more"]
+    : validated.ok
+      ? validated.effectiveCapabilities
+      : capabilitiesWhileScopePending();
 
   return (
     <Suspense fallback={null}>
@@ -76,6 +83,7 @@ export default async function AuthenticatedAppLayout({
             loginEmail={view.user.loginEmail}
             idleExpiresAt={view.idleExpiresAt}
             absoluteExpiresAt={view.absoluteExpiresAt}
+            platform={view.realm === "platform"}
           />
         }
       >

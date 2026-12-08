@@ -9,6 +9,7 @@ See [ADR-0001](decisions/ADR-0001-identity-and-passkeys.md) for identity technol
 | `GET /api/v1/health` | All other `/api/v1/**` routes |
 | `GET /actuator/health/**` (health only) | Passkey registration & credential management (Bearer access token) |
 | `POST /api/v1/auth/passkey/authenticate/**` | `GET /api/v1/me`, refresh, logout |
+| `POST /api/v1/auth/password/login` | `POST /api/v1/auth/password/change` and `/api/v1/platform/**` |
 | `POST /api/v1/auth/token/refresh` | Future org/ledger APIs |
 
 Actuator exposes **health only** — not `metrics`, `env`, or `info`.
@@ -38,6 +39,18 @@ localhost RP IDs, wildcard origins, `.local` JWT paths, and local bootstrap sett
 ## Sign-in options (anti-enumeration)
 
 Authentication options are **usernameless**: no `allowCredentials`, no account lookup for option shaping. The user is resolved only after a verified assertion against a stored credential. New passkeys require **discoverable** credentials (`residentKey: required`).
+
+Password sign-in is a second option. It takes a username or email, an organization slug, and a password. Success still requires an active user and an active membership in that organization. The slug `loctell` is the platform realm and requires an active `platform_admin_grant` instead of a customer membership. Failures, including a locked subject, use the same authentication-failed response. Password hashes are BCrypt cost 12. The plaintext password is not stored or written to logs.
+
+A password subject is locked after 5 failures in 15 minutes for 15 minutes. That counter is in PostgreSQL (`app.password_login_throttle`) and is shared by API instances. The existing auth IP limit remains process-local and is not a cluster-wide control.
+
+There is no email password reset. A change requires the current password, or a passkey assertion for the same user when the credential is not marked for a mandatory change. The local platform bootstrap password must be changed before other use. If both the current password and any passkey are unavailable, recovery is not implemented.
+
+An organization admin can provision a member with a BCrypt hash and `must_change`. The web reminder can be skipped for the current BFF session only. Skip does not clear `must_change`. The next sign-in shows the reminder again. A password change clears it. Provisioned business access is `SELECTED` ledger scope and does not grant transfer or reversal. Existing `ALL` assignments keep their previous business-wide access. Contract: [openapi-organization-users.yaml](openapi-organization-users.yaml).
+
+## Platform control plane
+
+`requirePlatformAdmin()` protects `/api/v1/platform/**` only. A platform grant does not create organization membership and does not authorize businesses, ledgers, reports, exports, or financial writes. Customer organization listing returns metadata (id, name, slug, status) only. The reserved `loctell` organization row, when present, is `system_reserved` and is excluded from membership and access-context results. Contract: [openapi-password-platform.yaml](openapi-password-platform.yaml).
 
 ## Origins
 
