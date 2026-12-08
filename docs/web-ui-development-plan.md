@@ -262,18 +262,18 @@ Before implementing dependent UI flows, reconcile and update OpenAPI against act
 
 **Work**
 
-- Implement report filters for permitted business(es), ledger, dates, and event types.
-- Implement asynchronous export create/status/download with progress, retryable failure, expiry, and protected download behavior.
-- Poll with backoff and stop polling on terminal states.
-- Protect downloads and avoid buffering large files in browser memory where possible.
-- Keep PDF unavailable until a product layout and acceptance criteria are approved.
+- [x] Implement report filters for permitted business(es), ledger, dates, and event types. See [web-phase7-reports.md](web-phase7-reports.md).
+- [x] Implement asynchronous export create/status/download with progress, retryable failure, expiry, and protected download behavior.
+- [x] Poll with backoff and stop polling on terminal states.
+- [x] Protect downloads and avoid buffering large files in browser memory where possible.
+- [x] Keep PDF unavailable until a product layout and acceptance criteria are approved.
 
 **Exit criteria**
 
-- Status and download authorization are checked server-side against current grants/business assignments.
-- Revoking a business or ledger assignment denies access to completed scoped export artifacts.
-- CSV output opens safely in spreadsheet software and reflects the selected report scope.
-- Large result sets remain bounded in the browser.
+- [x] Status and download authorization are checked server-side against current grants/business assignments. The BFF does not bypass Spring 403 responses.
+- [ ] Revoking a business or ledger assignment denies access to completed scoped export artifacts. Server tests cover business-assignment revocation for a business-scoped overview and ledger-grant revocation for entry search. An authenticated browser session was not available, so this was not re-exercised in Compose.
+- [ ] CSV output opens safely in spreadsheet software and reflects the selected report scope. Server tests assert a selected-business overview and entry-search CSV contain only that business’s rows. A signed-in Compose download for an organization with no businesses or ledgers returned `ledger_id,display_name,balance_paise` and a `TOTAL` of 0. Spreadsheet software was not used.
+- [x] Large result sets remain bounded in the browser. Entry search pages at most 100 rows. CSV generation stays on the server.
 
 ### Phase 8 — Quality, security, accessibility, and production readiness
 

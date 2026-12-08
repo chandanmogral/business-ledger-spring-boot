@@ -31,7 +31,7 @@ docker compose up --build
 
 This starts **three separate services**: PostgreSQL, the Spring API, and the Next.js web app. The API waits until PostgreSQL is healthy, then Flyway runs migrations on startup. The web service does not depend on API readiness in Phase 1.
 
-Compose publishes **web, API, and PostgreSQL ports on `127.0.0.1` only** (not the LAN). The API connects to Postgres via the internal hostname `db`.
+Compose publishes **web, API, and PostgreSQL ports on `127.0.0.1` only** (not the LAN). The API connects to Postgres via the internal hostname `db`. Local CSV exports are written to `/var/lib/business-ledger/report-exports` on the named volume `business_ledger_report_exports` (UID/GID 10001). That volume is kept across API recreation. See [docs/operations.md](docs/operations.md).
 
 | Service | URL |
 |---------|-----|

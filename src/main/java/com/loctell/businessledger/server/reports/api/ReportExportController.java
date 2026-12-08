@@ -8,7 +8,6 @@ import com.loctell.businessledger.server.reports.export.ReportExportService.Expo
 import com.loctell.businessledger.server.reports.export.ReportExportStatus;
 import com.loctell.businessledger.server.reports.export.ReportExportType;
 import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -62,21 +61,25 @@ public class ReportExportController {
 
     @GetMapping(path = "/{exportId}/download")
     public ResponseEntity<StreamingResponseBody> download(
-            @PathVariable UUID organizationId,
-            @PathVariable UUID exportId,
-            HttpServletResponse response) {
+            @PathVariable UUID organizationId, @PathVariable UUID exportId) {
         UUID caller = currentUserProvider.requireUserId();
         DownloadDescriptor descriptor = exportService.openDownload(caller, organizationId, exportId);
-        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + descriptor.fileName() + "\"");
         StreamingResponseBody body =
                 outputStream -> {
                     try (InputStream in = descriptor.stream()) {
                         in.transferTo(outputStream);
                     }
                 };
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(descriptor.contentType()))
-                .body(body);
+        ResponseEntity.BodyBuilder builder =
+                ResponseEntity.ok()
+                        .contentType(MediaType.parseMediaType(descriptor.contentType()))
+                        .header(
+                                HttpHeaders.CONTENT_DISPOSITION,
+                                "attachment; filename=\"" + descriptor.fileName() + "\"");
+        if (descriptor.sizeBytes() != null) {
+            builder.contentLength(descriptor.sizeBytes());
+        }
+        return builder.body(body);
     }
 
     public record CreateExportRequest(

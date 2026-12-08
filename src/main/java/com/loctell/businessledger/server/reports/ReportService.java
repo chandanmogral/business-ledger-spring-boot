@@ -263,18 +263,51 @@ public class ReportService {
      */
     /** Ledger IDs whose posted rows may appear in an entry-search export artifact (snapshot at generation). */
     public List<UUID> resolveEntrySearchExportLedgerScope(
-            UUID callerId, UUID organizationId, UUID ledgerFilter) {
+            UUID callerId, UUID organizationId, UUID ledgerFilter, List<UUID> businessIds) {
         authorizationService.requireActiveMembership(callerId, organizationId);
+        assertExportBusinessScope(callerId, organizationId, businessIds, ledgerFilter);
         if (ledgerFilter != null) {
             authorizationService.requireLedgerRead(callerId, organizationId, ledgerFilter);
             return List.of(ledgerFilter);
         }
+        return visibleLedgerIdsForExport(callerId, organizationId, businessIds);
+    }
+
+    /**
+     * Business ids on an export are an explicit scope. Each id must be readable, and a ledger filter must belong to
+     * one of them. Denial uses the generic forbidden error and does not describe the other business.
+     */
+    public void assertExportBusinessScope(
+            UUID callerId, UUID organizationId, List<UUID> businessIds, UUID ledgerId) {
+        if (businessIds == null || businessIds.isEmpty()) {
+            return;
+        }
+        if (businessIds.size() > 100) {
+            throw LedgerValidationException.badRequest("Too many businesses in export scope");
+        }
+        requireBusinessScopeRead(callerId, organizationId, businessIds);
+        if (ledgerId == null) {
+            return;
+        }
+        var ledger = ledgerJournalService.getLedger(callerId, organizationId, ledgerId).ledger();
+        if (ledger.businessId() == null || !new HashSet<>(businessIds).contains(ledger.businessId())) {
+            throw AuthorizationService.AuthorizationException.forbidden();
+        }
+    }
+
+    public List<UUID> visibleLedgerIdsForExport(UUID callerId, UUID organizationId, List<UUID> businessIds) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
         boolean orgAdmin =
                 membershipRepository
                         .findActiveMembership(organizationId, callerId)
                         .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
                         .orElse(false);
-        return ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
+        return restrictVisibleLedgersToBusinessScope(
+                        ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin),
+                        callerId,
+                        organizationId,
+                        businessIds)
+                .stream()
                 .map(LedgerRow::id)
                 .sorted()
                 .toList();

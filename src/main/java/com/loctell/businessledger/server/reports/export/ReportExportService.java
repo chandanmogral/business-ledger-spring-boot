@@ -5,6 +5,7 @@ import com.loctell.businessledger.server.ledger.idempotency.IdempotencyConflictE
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
+import com.loctell.businessledger.server.reports.ReportService;
 import com.loctell.businessledger.server.reports.export.persistence.ReportExportJobRepository;
 import com.loctell.businessledger.server.reports.export.persistence.ReportExportJobRepository.ExportJobRow;
 import com.loctell.businessledger.server.reports.export.persistence.ReportExportLedgerScopeRepository;
@@ -26,6 +27,7 @@ import java.util.UUID;
 public class ReportExportService {
 
     private final AuthorizationService authorizationService;
+    private final ReportService reportService;
     private final OrganizationMembershipRepository membershipRepository;
     private final ReportExportJobRepository jobRepository;
     private final ReportExportLedgerScopeRepository ledgerScopeRepository;
@@ -36,6 +38,7 @@ public class ReportExportService {
 
     public ReportExportService(
             AuthorizationService authorizationService,
+            ReportService reportService,
             OrganizationMembershipRepository membershipRepository,
             ReportExportJobRepository jobRepository,
             ReportExportLedgerScopeRepository ledgerScopeRepository,
@@ -44,6 +47,7 @@ public class ReportExportService {
             ApplicationEventPublisher eventPublisher,
             PlatformTransactionManager transactionManager) {
         this.authorizationService = authorizationService;
+        this.reportService = reportService;
         this.membershipRepository = membershipRepository;
         this.jobRepository = jobRepository;
         this.ledgerScopeRepository = ledgerScopeRepository;
@@ -134,6 +138,7 @@ public class ReportExportService {
     public DownloadDescriptor openDownload(UUID callerId, UUID organizationId, UUID jobId) {
         ExportJobRow row = loadAuthorizedJob(callerId, organizationId, jobId);
         validateEntrySearchLedgerScopeForArtifact(callerId, organizationId, row);
+        validateBusinessScopedLedgerGrants(callerId, organizationId, row, true);
         if (row.status() != ReportExportStatus.COMPLETED) {
             throw LedgerValidationException.badRequest("Export is not ready for download");
         }
@@ -162,6 +167,7 @@ public class ReportExportService {
         ReportExportParameters stored = jobRepository.parseParameters(row.parametersJson());
         validateParametersForType(callerId, organizationId, row.reportType(), stored);
         validateEntrySearchLedgerScopeForStatus(callerId, organizationId, row);
+        validateBusinessScopedLedgerGrants(callerId, organizationId, row, false);
         return row;
     }
 
@@ -201,6 +207,32 @@ public class ReportExportService {
         revalidateLedgerScopeGrants(callerId, organizationId, scope);
     }
 
+    /**
+     * A completed export that named businesses keeps those ledger ids. Members lose status and download when any of
+     * those grants are gone. An empty overview for a business the caller can still read stays available.
+     */
+    private void validateBusinessScopedLedgerGrants(
+            UUID callerId, UUID organizationId, ExportJobRow row, boolean artifact) {
+        ReportExportParameters stored = jobRepository.parseParameters(row.parametersJson());
+        if (stored.businessIds() == null || stored.businessIds().isEmpty()) {
+            return;
+        }
+        if (row.reportType() == ReportExportType.ENTRY_SEARCH) {
+            return;
+        }
+        if (isOrgAdmin(callerId, organizationId)) {
+            return;
+        }
+        boolean completed = row.status() == ReportExportStatus.COMPLETED;
+        if (!artifact && !completed) {
+            return;
+        }
+        List<UUID> scope = ledgerScopeRepository.findLedgerIds(row.id());
+        if (!scope.isEmpty()) {
+            revalidateLedgerScopeGrants(callerId, organizationId, scope);
+        }
+    }
+
     private void revalidateLedgerScopeGrants(UUID callerId, UUID organizationId, List<UUID> scope) {
         for (UUID ledgerId : scope) {
             authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
@@ -235,7 +267,12 @@ public class ReportExportService {
     }
 
     private void validateParametersForType(
-            UUID callerId, UUID organizationId, ReportExportType type, ReportExportParameters parameters) {
+            UUID callerId, UUID organizationId,             ReportExportType type, ReportExportParameters parameters) {
+        if (parameters == null) {
+            parameters = new ReportExportParameters(null, null, null, null, null);
+        }
+        reportService.assertExportBusinessScope(
+                callerId, organizationId, parameters.businessIds(), parameters.ledgerId());
         switch (type) {
             case OVERVIEW -> {}
             case LEDGER_ACTIVITY -> {

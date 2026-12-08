@@ -4,7 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Deterministic fingerprints for export idempotency. */
 public final class ReportExportParametersCanonicalizer {
@@ -24,7 +26,9 @@ public final class ReportExportParametersCanonicalizer {
                 + "|"
                 + normalize(parameters.entryEvent())
                 + "|"
-                + normalize(parameters.textQuery());
+                + normalize(parameters.textQuery())
+                + "|"
+                + businessIds(parameters.businessIds());
     }
 
     public static String requestFingerprint(
@@ -60,5 +64,12 @@ public final class ReportExportParametersCanonicalizer {
 
     private static String normalize(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private static String businessIds(List<UUID> businessIds) {
+        if (businessIds == null || businessIds.isEmpty()) {
+            return "";
+        }
+        return businessIds.stream().map(UUID::toString).collect(Collectors.joining(","));
     }
 }

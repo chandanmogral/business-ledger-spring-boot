@@ -125,7 +125,8 @@ paths:
         Active membership required. Requester or org admin. Job parameters are re-validated when present.
         For `ENTRY_SEARCH`, incomplete jobs (`PENDING`, `PROCESSING`, `FAILED`) may be polled before ledger scope rows
         exist. Completed `ENTRY_SEARCH` jobs require current read access to every ledger in the persisted scope
-        (org admin bypass). Responses do not expose scope details on denial.
+        (org admin bypass). Jobs created with `businessIds` require current read access to each of those businesses
+        on status and download. Responses do not expose scope details on denial.
   /api/v1/organizations/{organizationId}/reports/exports/{exportId}/download:
     get:
       security: [{ bearerAuth: [] }]
@@ -158,3 +159,11 @@ components:
             ledgerId: { type: string, format: uuid }
             entryEvent: { type: string }
             textQuery: { type: string }
+            businessIds:
+              type: array
+              maxItems: 100
+              items: { type: string, format: uuid }
+              description: |
+                Optional explicit business scope. When present, overview, organization activity, and entry search
+                include only ledgers in these businesses. Each id is readable by the caller. A ledgerId must belong
+                to one of them. Omitted means every ledger the caller can currently read. Order does not matter.

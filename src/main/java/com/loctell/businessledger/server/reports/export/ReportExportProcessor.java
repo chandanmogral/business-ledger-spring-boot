@@ -16,6 +16,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -81,11 +82,15 @@ public class ReportExportProcessor {
             return;
         }
         ReportExportParameters params = jobRepository.parseParameters(row.parametersJson());
-        List<UUID> entrySearchScope = null;
+        boolean persistBusinessScope = params.businessIds() != null && !params.businessIds().isEmpty();
+        List<UUID> ledgerScope = new ArrayList<>();
         if (row.reportType() == ReportExportType.ENTRY_SEARCH) {
-            entrySearchScope =
+            ledgerScope.addAll(
                     reportService.resolveEntrySearchExportLedgerScope(
-                            row.requestedByUserId(), row.organizationId(), params.ledgerId());
+                            row.requestedByUserId(),
+                            row.organizationId(),
+                            params.ledgerId(),
+                            params.businessIds()));
         }
         long rowCount;
         try (OutputStream out =
@@ -93,10 +98,19 @@ public class ReportExportProcessor {
             rowCount =
                     switch (row.reportType()) {
                         case OVERVIEW -> {
-                            var report = reportService.overview(row.requestedByUserId(), row.organizationId(), null);
+                            var report =
+                                    reportService.overview(
+                                            row.requestedByUserId(), row.organizationId(), params.businessIds());
+                            if (persistBusinessScope) {
+                                ledgerScope.addAll(
+                                        report.ledgers().stream().map(ReportService.LedgerBalanceRow::ledgerId).toList());
+                            }
                             yield ReportCsvRenderer.renderOverview(out, report);
                         }
                         case LEDGER_ACTIVITY -> {
+                            if (persistBusinessScope && params.ledgerId() != null) {
+                                ledgerScope.add(params.ledgerId());
+                            }
                             var summary =
                                     reportService.ledgerActivity(
                                             row.requestedByUserId(),
@@ -108,20 +122,22 @@ public class ReportExportProcessor {
                             yield ReportCsvRenderer.renderActivity(out, params.fromDate(), params.toDate(), summary);
                         }
                         case ORG_ACTIVITY -> {
+                            if (persistBusinessScope) {
+                                ledgerScope.addAll(
+                                        reportService.visibleLedgerIdsForExport(
+                                                row.requestedByUserId(), row.organizationId(), params.businessIds()));
+                            }
                             var summary =
                                     reportService.organizationActivity(
                                             row.requestedByUserId(),
                                             row.organizationId(),
                                             params.fromDate(),
                                             params.toDate(),
-                                            null);
+                                            params.businessIds());
                             yield ReportCsvRenderer.renderActivity(out, params.fromDate(), params.toDate(), summary);
                         }
                         case ENTRY_SEARCH -> {
-                            if (entrySearchScope == null) {
-                                throw new IllegalStateException("entry search export missing ledger scope");
-                            }
-                            yield streamEntrySearchCsv(out, row, params, entrySearchScope);
+                            yield streamEntrySearchCsv(out, row, params, ledgerScope);
                         }
                     };
         }
@@ -129,15 +145,15 @@ public class ReportExportProcessor {
         String storageKey = ReportExportStorage.finalStorageKey(row.id(), claimToken, CSV_EXTENSION);
         long fileSize = storage.artifactSizeBytes(row.organizationId(), storageKey);
         boolean recorded =
-                row.reportType() == ReportExportType.ENTRY_SEARCH
-                        ? completeEntrySearchIfClaimValid(
+                row.reportType() == ReportExportType.ENTRY_SEARCH || persistBusinessScope
+                        ? completeWithLedgerScope(
                                 row,
                                 claimAt,
                                 claimToken,
                                 storageKey,
                                 rowCount,
                                 fileSize,
-                                entrySearchScope)
+                                ledgerScope)
                         : jobRepository.markCompletedIfClaimValid(
                                 row.id(),
                                 claimAt,
@@ -152,7 +168,7 @@ public class ReportExportProcessor {
         }
     }
 
-    private boolean completeEntrySearchIfClaimValid(
+    private boolean completeWithLedgerScope(
             ExportJobRow row,
             Instant claimAt,
             UUID claimToken,

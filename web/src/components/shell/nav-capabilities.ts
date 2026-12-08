@@ -18,7 +18,7 @@ const NAV_DEFINITIONS: Array<{
   },
   {
     capability: "nav.activity",
-    item: { id: "activity", label: "Activity & reports", shortLabel: "Activity", href: "/activity" },
+    item: { id: "activity", label: "Activity & reports", shortLabel: "Reports", href: "/reports" },
   },
   {
     capability: "nav.admin",

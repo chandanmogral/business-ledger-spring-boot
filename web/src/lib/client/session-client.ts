@@ -1,6 +1,7 @@
 "use client";
 
 import { clearAllAdminCreateAttempts } from "./admin-create-attempt";
+import { clearAllExportCreateAttempts } from "@/lib/reports/export-attempt";
 
 let csrfTokenMemory: string | null = null;
 
@@ -27,6 +28,7 @@ export async function signOut(router: ClientRouter): Promise<void> {
   });
   clearCsrfToken();
   clearAllAdminCreateAttempts(window.sessionStorage);
+  clearAllExportCreateAttempts(window.sessionStorage);
   router.push("/sign-in");
   router.refresh();
 }

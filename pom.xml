@@ -80,6 +80,13 @@
             <artifactId>webauthn4j-core</artifactId>
             <version>${webauthn4j.version}</version>
         </dependency>
+        <!-- webauthn4j 0.32 uses Jackson 3.2, which calls JsonTypeInfo.Value methods added in annotations 2.22.
+             Spring Boot 3.5 manages annotations 2.21; without this override passkey verification throws NoSuchMethodError. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+            <version>2.22</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-oauth2-jose</artifactId>

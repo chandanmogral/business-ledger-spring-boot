@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.loctell.businessledger.server.shared.config.SecurityProperties;
 import com.loctell.businessledger.server.identity.api.LocalBootstrapPasskeyController;
 import com.loctell.businessledger.server.shared.errors.ApiErrorResponse;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -42,7 +43,12 @@ public class SecurityConfiguration {
                         cors.disable();
                     }
                 })
-                .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, "/api/v1/health")
+                .authorizeHttpRequests(auth -> auth
+                        // Streaming responses (CSV export download) dispatch again as ASYNC.
+                        // The JWT filter does not run on that dispatch, and the original request was already authenticated.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC)
+                        .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health")
                         .permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**")
                         .permitAll()
