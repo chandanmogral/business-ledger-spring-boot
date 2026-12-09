@@ -5,8 +5,9 @@ export type LedgerSummary = {
   displayName: string;
   businessLabel: string;
   businessId: string;
-  direction: "RECEIVABLE" | "PAYABLE";
+  direction: "RECEIVABLE" | "PAYABLE" | null;
   balancePaise: PaiseString;
+  offsetAccountsUsePrimary: boolean;
   capabilities: string[];
 };
 

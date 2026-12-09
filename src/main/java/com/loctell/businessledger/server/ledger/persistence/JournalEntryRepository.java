@@ -513,6 +513,56 @@ public class JournalEntryRepository {
         return sum == null ? 0L : sum;
     }
 
+    /**
+     * Money still on the ledger. Increases: opening, invoice, bill, transfer in.
+     * Decreases: receipt, credit note, payment, debit note, transfer out.
+     * A reversal row flips that effect.
+     */
+    public long outstandingPaise(UUID organizationId, UUID ledgerId) {
+        return outstandingPaise(organizationId, ledgerId, null, null, null);
+    }
+
+    public long outstandingPaise(
+            UUID organizationId, UUID ledgerId, LocalDate fromDate, LocalDate toDate, String entryEvent) {
+        StringBuilder sql =
+                new StringBuilder(
+                        """
+                        SELECT COALESCE(SUM(
+                          (CASE WHEN je.reverses_entry_id IS NOT NULL THEN -1 ELSE 1 END)
+                          * (CASE je.entry_event
+                              WHEN 'OPENING' THEN COALESCE(je.amount_paise, 0)
+                              WHEN 'INVOICE' THEN COALESCE(je.amount_paise, 0)
+                              WHEN 'BILL' THEN COALESCE(je.amount_paise, 0)
+                              WHEN 'TRANSFER_IN' THEN COALESCE(je.amount_paise, 0)
+                              WHEN 'RECEIPT' THEN -COALESCE(je.amount_paise, 0)
+                              WHEN 'CREDIT_NOTE' THEN -COALESCE(je.amount_paise, 0)
+                              WHEN 'PAYMENT' THEN -COALESCE(je.amount_paise, 0)
+                              WHEN 'DEBIT_NOTE' THEN -COALESCE(je.amount_paise, 0)
+                              WHEN 'TRANSFER_OUT' THEN -COALESCE(je.amount_paise, 0)
+                              ELSE 0 END)
+                        ), 0)
+                        FROM app.journal_entry je
+                        WHERE je.organization_id = :orgId
+                          AND je.ledger_id = :ledgerId
+                          AND je.status = 'POSTED'
+                        """);
+        if (fromDate != null && toDate != null) {
+            sql.append(" AND je.entry_date >= :fromDate AND je.entry_date <= :toDate");
+        }
+        if (entryEvent != null) {
+            sql.append(" AND je.entry_event = :event");
+        }
+        var query = jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerId", ledgerId);
+        if (fromDate != null && toDate != null) {
+            query = query.param("fromDate", fromDate).param("toDate", toDate);
+        }
+        if (entryEvent != null) {
+            query = query.param("event", entryEvent);
+        }
+        Long sum = query.query(Long.class).single();
+        return sum == null ? 0L : sum;
+    }
+
     public long netPaiseOnPrimaryAccount(
             UUID organizationId, UUID primaryAccountId, UUID ledgerId, LedgerDirectionSign sign) {
         String expr =

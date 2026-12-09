@@ -4,7 +4,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
-import { fetchFinancialJson } from "@/lib/client/financial-fetch";
+import { fetchLedgerList } from "@/lib/client/financial-fetch";
+import { ledgerPurposeLabel } from "@/lib/financial/ledger-purpose";
 import type { LedgerSummary } from "@/lib/financial/types";
 import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
@@ -35,7 +36,7 @@ export function LedgersWorkspace() {
     setError(null);
     setLedgers([]);
     void (async () => {
-      const result = await fetchFinancialJson<LedgerSummary[]>("/api/bff/financial/ledgers", scope);
+      const result = await fetchLedgerList<LedgerSummary[]>(scope);
       if (cancelled) return;
       if (!result.ok) {
         setError(result.status === 403 ? "You do not have access to this scope." : "Could not load ledgers.");
@@ -69,8 +70,10 @@ export function LedgersWorkspace() {
   return (
     <div className={styles.page}>
       <header>
-        <h1 className={styles.heading}>Businesses &amp; ledgers</h1>
-        <p className={styles.subheading}>Grouped by business. Balances and access come from the server.</p>
+        <h1 className={styles.heading}>Ledgers</h1>
+        <p className={styles.subheading}>
+          Grouped by business. Purpose is the receivable or payable classification used for outstanding totals. Balances come from the server.
+        </p>
       </header>
       <ScopeContextBanner />
       {loading && <div className={styles.skeleton} aria-busy="true" aria-label="Loading ledgers" />}
@@ -90,25 +93,25 @@ export function LedgersWorkspace() {
               {businessNames.get(businessId) ?? businessId}
             </h2>
             <div className={styles.tableWrap}>
-              <table className={styles.table}>
+              <table className={`${styles.table} ${styles.stack}`}>
                 <thead>
                   <tr>
                     <th scope="col">Ledger</th>
-                    <th scope="col">Direction</th>
-                    <th scope="col">Balance</th>
+                    <th scope="col">Purpose</th>
+                    <th scope="col" className={styles.numeric}>Balance</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((ledger) => (
                     <tr key={ledger.id}>
-                      <td>
+                      <td data-label="Ledger">
                         <Link className={styles.linkButton} href={`/ledgers/${ledger.id}`}>
                           {ledger.displayName}
                         </Link>
                         {ledger.businessLabel ? ` (${ledger.businessLabel})` : null}
                       </td>
-                      <td>{ledger.direction === "RECEIVABLE" ? "Receivable" : "Payable"}</td>
-                      <td>
+                      <td data-label="Purpose">{ledgerPurposeLabel(ledger.direction)}</td>
+                      <td data-label="Balance" className={styles.numeric}>
                         <MoneyText paise={ledger.balancePaise} />
                       </td>
                     </tr>

@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { fetchFinancialJson } from "@/lib/client/financial-fetch";
+import { fetchFinancialJson, fetchLedgerList } from "@/lib/client/financial-fetch";
 import { createReportExport, exportDownloadPath } from "@/lib/client/report-export-client";
 import {
   DEFAULT_PAGE_SIZE,
@@ -127,7 +127,7 @@ export function ReportsWorkspace() {
       const [overviewResult, semanticsResult, ledgerResult] = await Promise.all([
         fetchFinancialJson<OverviewResponse>("/api/bff/financial/overview", scope),
         fetchFinancialJson<DateSemanticsResponse>("/api/bff/financial/reports/date-semantics", scope),
-        fetchFinancialJson<LedgerSummary[]>("/api/bff/financial/ledgers", scope),
+        fetchLedgerList<LedgerSummary[]>(scope),
       ]);
       if (cancelled) return;
       if (!overviewResult.ok) {
@@ -428,22 +428,22 @@ export function ReportsWorkspace() {
             <EmptyState title="No balances" description="There are no ledgers in this scope, or none have been set up." />
           ) : (
             <div className={styles.tableWrap}>
-              <table className={styles.table}>
+              <table className={`${styles.table} ${styles.stack}`}>
                 <thead>
                   <tr>
                     <th scope="col">Ledger</th>
                     <th scope="col">Business</th>
-                    <th scope="col">Balance</th>
+                    <th scope="col" className={styles.numeric}>Balance</th>
                   </tr>
                 </thead>
                 <tbody>
                   {overview.ledgers.map((ledger) => (
                     <tr key={ledger.ledgerId}>
-                      <td>
-                        <Link href={`/ledgers/${ledger.ledgerId}`}>{ledger.displayName}</Link>
+                      <td data-label="Ledger">
+                        <Link className={styles.linkButton} href={`/ledgers/${ledger.ledgerId}`}>{ledger.displayName}</Link>
                       </td>
-                      <td>{businessNames.get(ledger.businessId) ?? "Selected business"}</td>
-                      <td>
+                      <td data-label="Business">{businessNames.get(ledger.businessId) ?? "Selected business"}</td>
+                      <td data-label="Balance" className={styles.numeric}>
                         <MoneyText paise={ledger.balancePaise} />
                       </td>
                     </tr>

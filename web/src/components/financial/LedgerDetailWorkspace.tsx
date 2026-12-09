@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { fetchFinancialJson } from "@/lib/client/financial-fetch";
+import { ledgerPurposeDetail } from "@/lib/financial/ledger-purpose";
 import type { LedgerHistoryResponse, LedgerSummary } from "@/lib/financial/types";
 import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
@@ -140,9 +141,9 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
           <header>
             <h1 className={styles.heading}>{ledger.displayName}</h1>
             <p className={styles.subheading}>
-              {ledger.direction === "RECEIVABLE" ? "Receivable" : "Payable"} · Balance{" "}
-              <MoneyText paise={ledger.balancePaise} />
+              {ledgerPurposeDetail(ledger.direction).label} · Balance <MoneyText paise={ledger.balancePaise} />
             </p>
+            <p className={styles.subheading}>{ledgerPurposeDetail(ledger.direction).explanation}</p>
             {(canPostLedgerEntry(ledger.capabilities) || canTransfer(ledger.capabilities)) && (
               <div className={styles.actions}>
                 {canPostLedgerEntry(ledger.capabilities) && (

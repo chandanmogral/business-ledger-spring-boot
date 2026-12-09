@@ -86,8 +86,7 @@ class LedgerJournalIntegrationTest extends PostgresIntegrationSupport {
                                 "Customer AR",
                                 "Biz A",
                                 LedgerDirection.RECEIVABLE,
-                                bank,
-                                Map.of(
+Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ar,
                                         LedgerAccountRole.SALES.name(),
@@ -105,8 +104,7 @@ class LedgerJournalIntegrationTest extends PostgresIntegrationSupport {
                                 "Supplier AP",
                                 "Biz A",
                                 LedgerDirection.PAYABLE,
-                                bank,
-                                Map.of(
+Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ap,
                                         LedgerAccountRole.EXPENSE.name(),

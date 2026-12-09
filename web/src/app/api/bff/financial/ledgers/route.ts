@@ -20,6 +20,7 @@ export async function GET(request: Request) {
       businessId: string;
       direction: "RECEIVABLE" | "PAYABLE";
       balancePaise: number;
+      offsetAccountsUsePrimary?: boolean;
     }>
   >(auth.accessToken, organizationPath(auth.scope, "/ledgers"));
   if (rows instanceof Response) {

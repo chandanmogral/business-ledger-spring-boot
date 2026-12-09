@@ -215,7 +215,6 @@ class ReportExportBusinessScopeIntegrationTest extends PostgresIntegrationSuppor
                         displayName,
                         displayName,
                         LedgerDirection.RECEIVABLE,
-                        bank.id(),
                         Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 primary.id(),

@@ -330,8 +330,7 @@ class OrganizationUserProvisioningIntegrationTest extends PostgresIntegrationSup
                         name + " " + run,
                         null,
                         LedgerDirection.RECEIVABLE,
-                        bank,
-                        Map.of(
+Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 ar,
                                 LedgerAccountRole.SALES.name(),

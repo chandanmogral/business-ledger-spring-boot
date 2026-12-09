@@ -24,6 +24,7 @@ export async function GET(request: Request, { params }: Params) {
     businessId: string;
     direction: "RECEIVABLE" | "PAYABLE";
     balancePaise: number;
+    offsetAccountsUsePrimary?: boolean;
   }>(auth.accessToken, organizationPath(auth.scope, `/ledgers/${ledgerId}`));
   if (payload instanceof Response) {
     return payload;

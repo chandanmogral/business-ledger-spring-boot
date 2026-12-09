@@ -76,18 +76,13 @@ public class LedgerJournalController {
                         body.displayName(),
                         body.businessLabel(),
                         body.direction(),
-                        body.orgBankAccountId(),
                         body.roleAccounts(),
                         com.loctell.businessledger.server.business.api.BusinessController.requireIdempotencyKey(
                                 idempotencyKey));
-        long balance =
-                ledgerJournalService
-                        .getLedger(currentUserProvider.requireUserId(), organizationId, row.id())
-                        .balancePaise();
         UUID userId = currentUserProvider.requireUserId();
+        LedgerDetail detail = ledgerJournalService.getLedger(userId, organizationId, row.id());
         return LedgerSummaryResponse.from(
-                new LedgerDetail(row, balance),
-                authorizationService.ledgerPresentationCapabilities(userId, organizationId, row.id()));
+                detail, authorizationService.ledgerPresentationCapabilities(userId, organizationId, row.id()));
     }
 
     @GetMapping(path = "/{ledgerId}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -198,7 +193,6 @@ public class LedgerJournalController {
             @NotBlank String displayName,
             String businessLabel,
             @NotNull LedgerDirection direction,
-            @NotNull UUID orgBankAccountId,
             @NotEmpty Map<String, @NotNull UUID> roleAccounts) {}
 
     public record PostLedgerEventRequest(
@@ -226,6 +220,7 @@ public class LedgerJournalController {
             UUID businessId,
             LedgerDirection direction,
             long balancePaise,
+            boolean offsetAccountsUsePrimary,
             List<String> capabilities) {
         static LedgerSummaryResponse from(LedgerDetail detail, List<String> capabilities) {
             LedgerRow l = detail.ledger();
@@ -236,6 +231,7 @@ public class LedgerJournalController {
                     l.businessId(),
                     l.direction(),
                     detail.balancePaise(),
+                    detail.offsetAccountsUsePrimary(),
                     capabilities);
         }
     }

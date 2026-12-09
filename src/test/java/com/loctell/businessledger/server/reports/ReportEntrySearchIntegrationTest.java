@@ -71,7 +71,6 @@ class ReportEntrySearchIntegrationTest extends PostgresIntegrationSupport {
                                 "AR",
                                 "Biz",
                                 LedgerDirection.RECEIVABLE,
-                                bank.id(),
                                 Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ar.id(),

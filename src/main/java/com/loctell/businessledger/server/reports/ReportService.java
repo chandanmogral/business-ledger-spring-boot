@@ -124,21 +124,10 @@ public class ReportService {
         authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
         validateDateRange(fromDate, toDate);
         String eventFilter = normalizeEventFilter(entryEvent);
-        UUID primary =
-                ledgerAccountRoleRepository
-                        .findAccountId(organizationId, ledgerId, LedgerAccountRole.PRIMARY)
-                        .orElseThrow(() -> LedgerValidationException.badRequest("Ledger PRIMARY role is not configured"));
-        var ledger =
-                ledgerJournalService
-                        .getLedger(callerId, organizationId, ledgerId)
-                        .ledger();
-        var sign =
-                ledger.direction() == com.loctell.businessledger.server.ledgers.domain.LedgerDirection.RECEIVABLE
-                        ? JournalEntryRepository.LedgerDirectionSign.RECEIVABLE
-                        : JournalEntryRepository.LedgerDirectionSign.PAYABLE;
+        ledgerJournalService.getLedger(callerId, organizationId, ledgerId);
         long movement =
-                journalEntryRepository.netPaiseOnPrimaryAccountInRange(
-                        organizationId, primary, ledgerId, sign, fromDate, toDate, eventFilter);
+                journalEntryRepository.outstandingPaise(
+                        organizationId, ledgerId, fromDate, toDate, eventFilter);
         int count =
                 journalEntryRepository.countPostedByLedgerInRange(
                         organizationId, ledgerId, fromDate, toDate, eventFilter);
@@ -163,22 +152,12 @@ public class ReportService {
         long movement = 0L;
         int count = 0;
         for (LedgerDetail detail : ledgers) {
-            UUID ledgerId = detail.ledger().id();
-            UUID primary =
-                    ledgerAccountRoleRepository
-                            .findAccountId(organizationId, ledgerId, LedgerAccountRole.PRIMARY)
-                            .orElse(null);
-            if (primary == null || detail.ledger().direction() == null) {
+            if (detail.ledger().direction() == null) {
                 continue;
             }
-            var sign =
-                    detail.ledger().direction()
-                                    == com.loctell.businessledger.server.ledgers.domain.LedgerDirection.RECEIVABLE
-                            ? JournalEntryRepository.LedgerDirectionSign.RECEIVABLE
-                            : JournalEntryRepository.LedgerDirectionSign.PAYABLE;
+            UUID ledgerId = detail.ledger().id();
             long ledgerMovement =
-                    journalEntryRepository.netPaiseOnPrimaryAccountInRange(
-                            organizationId, primary, ledgerId, sign, fromDate, toDate, null);
+                    journalEntryRepository.outstandingPaise(organizationId, ledgerId, fromDate, toDate, null);
             movement = ReportPaiseMath.addExact(movement, ledgerMovement, "Organization activity net movement");
             count +=
                     journalEntryRepository.countPostedByLedgerInRange(

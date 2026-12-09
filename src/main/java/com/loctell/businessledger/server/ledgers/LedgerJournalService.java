@@ -18,7 +18,6 @@ import com.loctell.businessledger.server.ledger.idempotency.JournalRequestCanoni
 import com.loctell.businessledger.server.ledger.idempotency.JournalWriteOperation;
 import com.loctell.businessledger.server.ledger.persistence.JournalEntryRepository;
 import com.loctell.businessledger.server.ledger.persistence.JournalWriteIdempotencyRepository;
-import com.loctell.businessledger.server.ledger.persistence.JournalEntryRepository.LedgerDirectionSign;
 import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
 import com.loctell.businessledger.server.ledgers.domain.LedgerAccountRole;
 import com.loctell.businessledger.server.ledgers.domain.LedgerDirection;
@@ -27,7 +26,6 @@ import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository.LedgerRow;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerTransferRepository;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerTransferRepository.TransferRow;
-import com.loctell.businessledger.server.ledgers.persistence.OrgBankAccountRepository;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
@@ -48,7 +46,6 @@ public class LedgerJournalService {
     private final OrganizationMembershipRepository membershipRepository;
     private final LedgerRepository ledgerRepository;
     private final LedgerAccountRoleRepository ledgerAccountRoleRepository;
-    private final OrgBankAccountRepository orgBankAccountRepository;
     private final LedgerTransferRepository ledgerTransferRepository;
     private final JournalEntryRepository journalEntryRepository;
     private final ChartOfAccountsService chartOfAccountsService;
@@ -70,7 +67,6 @@ public class LedgerJournalService {
             OrganizationMembershipRepository membershipRepository,
             LedgerRepository ledgerRepository,
             LedgerAccountRoleRepository ledgerAccountRoleRepository,
-            OrgBankAccountRepository orgBankAccountRepository,
             LedgerTransferRepository ledgerTransferRepository,
             JournalEntryRepository journalEntryRepository,
             ChartOfAccountsService chartOfAccountsService,
@@ -83,7 +79,6 @@ public class LedgerJournalService {
         this.membershipRepository = membershipRepository;
         this.ledgerRepository = ledgerRepository;
         this.ledgerAccountRoleRepository = ledgerAccountRoleRepository;
-        this.orgBankAccountRepository = orgBankAccountRepository;
         this.ledgerTransferRepository = ledgerTransferRepository;
         this.journalEntryRepository = journalEntryRepository;
         this.chartOfAccountsService = chartOfAccountsService;
@@ -94,7 +89,7 @@ public class LedgerJournalService {
         this.adminWriteIdempotencyGuard = adminWriteIdempotencyGuard;
     }
 
-    public record LedgerDetail(LedgerRow ledger, long balancePaise) {}
+    public record LedgerDetail(LedgerRow ledger, long balancePaise, boolean offsetAccountsUsePrimary) {}
 
     public record LedgerHistoryPage(List<EntryWithLines> entries, int page, int size) {}
 
@@ -108,7 +103,7 @@ public class LedgerJournalService {
                         .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
                         .orElse(false);
         return ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin).stream()
-                .map(row -> new LedgerDetail(row, balanceFor(callerId, organizationId, row)))
+                .map(row -> detailFor(callerId, organizationId, row))
                 .toList();
     }
 
@@ -118,7 +113,7 @@ public class LedgerJournalService {
                 ledgerRepository
                         .findByOrganizationAndId(organizationId, ledgerId)
                         .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
-        return new LedgerDetail(ledger, balanceFor(callerId, organizationId, ledger));
+        return detailFor(callerId, organizationId, ledger);
     }
 
     @Transactional
@@ -128,7 +123,6 @@ public class LedgerJournalService {
             String displayName,
             String businessLabel,
             LedgerDirection direction,
-            UUID orgBankAccountId,
             Map<String, UUID> roleAccounts) {
         return createLedger(
                 callerId,
@@ -137,7 +131,6 @@ public class LedgerJournalService {
                 displayName,
                 businessLabel,
                 direction,
-                orgBankAccountId,
                 roleAccounts,
                 null);
     }
@@ -150,7 +143,6 @@ public class LedgerJournalService {
             String displayName,
             String businessLabel,
             LedgerDirection direction,
-            UUID orgBankAccountId,
             Map<String, UUID> roleAccounts) {
         return createLedger(
                 callerId,
@@ -159,7 +151,6 @@ public class LedgerJournalService {
                 displayName,
                 businessLabel,
                 direction,
-                orgBankAccountId,
                 roleAccounts,
                 null);
     }
@@ -172,7 +163,6 @@ public class LedgerJournalService {
             String displayName,
             String businessLabel,
             LedgerDirection direction,
-            UUID orgBankAccountId,
             Map<String, UUID> roleAccounts,
             String idempotencyKey) {
         if (businessId != null) {
@@ -187,7 +177,6 @@ public class LedgerJournalService {
                         displayName,
                         businessLabel,
                         direction.name(),
-                        orgBankAccountId,
                         roleAccounts);
         var replay =
                 adminWriteIdempotencyGuard.matchingResult(
@@ -197,8 +186,6 @@ public class LedgerJournalService {
                     .findByOrganizationAndId(organizationId, replay.get())
                     .orElseThrow(IdempotencyConflictException::new);
         }
-        chartOfAccountsService.requireActiveAccount(organizationId, orgBankAccountId);
-        orgBankAccountRepository.setBankAccount(organizationId, orgBankAccountId);
         UUID ledgerId =
                 ledgerRepository.insert(
                         organizationId,
@@ -292,16 +279,8 @@ public class LedgerJournalService {
         if (retry.isPresent()) {
             return new EntryWithLines(retry.get().entry(), retry.get().lines());
         }
-        UUID bank =
-                orgBankAccountRepository
-                        .findBankAccount(organizationId)
-                        .orElseThrow(
-                                () ->
-                                        LedgerValidationException.badRequest(
-                                                "Organization bank account is not configured"));
         Map<LedgerAccountRole, UUID> roles = ledgerAccountRoleRepository.loadRoles(organizationId, ledgerId);
-        var paiseLines =
-                LedgerEventPostingRules.buildEventLines(eventType, ledger.direction(), paise, roles, bank);
+        var paiseLines = LedgerEventPostingRules.buildEventLines(eventType, ledger.direction(), paise, roles);
         for (LedgerEventPostingRules.PaiseLine line : paiseLines) {
             chartOfAccountsService.requireActiveAccount(organizationId, line.accountId());
         }
@@ -369,23 +348,16 @@ public class LedgerJournalService {
         if (existing.isPresent()) {
             return loadTransferByEntry(organizationId, existing.get().entry());
         }
-        UUID bank =
-                orgBankAccountRepository
-                        .findBankAccount(organizationId)
-                        .orElseThrow(
-                                () ->
-                                        LedgerValidationException.badRequest(
-                                                "Organization bank account is not configured"));
         Map<LedgerAccountRole, UUID> sourceRoles =
                 ledgerAccountRoleRepository.loadRoles(organizationId, sourceLedgerId);
         Map<LedgerAccountRole, UUID> destRoles =
                 ledgerAccountRoleRepository.loadRoles(organizationId, destinationLedgerId);
         var outLines =
                 LedgerEventPostingRules.buildEventLines(
-                        EntryEventType.TRANSFER_OUT, source.direction(), paise, sourceRoles, bank);
+                        EntryEventType.TRANSFER_OUT, source.direction(), paise, sourceRoles);
         var inLines =
                 LedgerEventPostingRules.buildEventLines(
-                        EntryEventType.TRANSFER_IN, destination.direction(), paise, destRoles, bank);
+                        EntryEventType.TRANSFER_IN, destination.direction(), paise, destRoles);
         Instant postedAt = Instant.now();
         JournalEntry outbound =
                 journalEntryRepository.insertLedgerPosted(
@@ -468,20 +440,21 @@ public class LedgerJournalService {
                 callerId, organizationId, entryId, description, reference, reversalReason, idempotencyKey);
     }
 
+    private LedgerDetail detailFor(UUID callerId, UUID organizationId, LedgerRow ledger) {
+        return new LedgerDetail(ledger, balanceFor(callerId, organizationId, ledger), false);
+    }
+
+    /**
+     * Outstanding balance is money still on the ledger: invoices, bills, openings, and inbound
+     * transfers increase it; receipts, payments, notes, and outbound transfers decrease it.
+     * A reversal flips that effect. The balance does not depend on a bank account.
+     */
     private long balanceFor(UUID callerId, UUID organizationId, LedgerRow ledger) {
         authorizationService.requireLedgerRead(callerId, organizationId, ledger.id());
-        UUID primary =
-                ledgerAccountRoleRepository
-                        .findAccountId(organizationId, ledger.id(), LedgerAccountRole.PRIMARY)
-                        .orElse(null);
-        if (primary == null || ledger.direction() == null) {
+        if (ledger.direction() == null) {
             return 0L;
         }
-        LedgerDirectionSign sign =
-                ledger.direction() == LedgerDirection.RECEIVABLE
-                        ? LedgerDirectionSign.RECEIVABLE
-                        : LedgerDirectionSign.PAYABLE;
-        return journalEntryRepository.netPaiseOnPrimaryAccount(organizationId, primary, ledger.id(), sign);
+        return journalEntryRepository.outstandingPaise(organizationId, ledger.id());
     }
 
   @Transactional(readOnly = true)
@@ -554,9 +527,9 @@ public class LedgerJournalService {
             ledgerAccountRoleRepository.upsertRole(organizationId, ledgerId, e.getKey(), e.getValue());
         }
         if (direction == LedgerDirection.RECEIVABLE) {
-            requireRole(resolved, LedgerAccountRole.SALES, LedgerAccountRole.OPENING_BALANCE);
+            requireRole(resolved, LedgerAccountRole.SALES, LedgerAccountRole.OPENING_BALANCE, LedgerAccountRole.CLEARING);
         } else {
-            requireRole(resolved, LedgerAccountRole.EXPENSE, LedgerAccountRole.OPENING_BALANCE);
+            requireRole(resolved, LedgerAccountRole.EXPENSE, LedgerAccountRole.OPENING_BALANCE, LedgerAccountRole.CLEARING);
         }
     }
 

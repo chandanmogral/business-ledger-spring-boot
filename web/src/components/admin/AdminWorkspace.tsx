@@ -24,6 +24,13 @@ import {
   type NormalBalance,
 } from "@/lib/admin/gl-account";
 import { usersTabVisible } from "@/lib/admin/provision-user";
+import {
+  LEDGER_PURPOSE_CHOICES,
+  LEDGER_PURPOSE_EXPLANATION,
+  initialLedgerPurposeSelection,
+  normalizeLedgerDirection,
+  type LedgerPurposeSelection,
+} from "@/lib/financial/ledger-purpose";
 import { UsersSection } from "@/components/admin/UsersSection";
 import styles from "@/components/financial/FinancialLayout.module.css";
 
@@ -99,11 +106,8 @@ export function AdminWorkspace() {
 
   const [ledgerBusinessId, setLedgerBusinessId] = useState("");
   const [ledgerName, setLedgerName] = useState("");
-  const [ledgerDirection, setLedgerDirection] = useState<"RECEIVABLE" | "PAYABLE">("RECEIVABLE");
-  const [ledgerBankId, setLedgerBankId] = useState("");
-  const [ledgerPrimaryId, setLedgerPrimaryId] = useState("");
-  const [ledgerSalesId, setLedgerSalesId] = useState("");
-  const [ledgerExpenseId, setLedgerExpenseId] = useState("");
+  const [ledgerDirection, setLedgerDirection] = useState<LedgerPurposeSelection>(initialLedgerPurposeSelection);
+  const [ledgerPurposeError, setLedgerPurposeError] = useState<string | null>(null);
   const [accountCode, setAccountCode] = useState("");
   const [accountName, setAccountName] = useState("");
   const [accountType, setAccountType] = useState<GlAccountType>("ASSET");
@@ -183,15 +187,8 @@ export function AdminWorkspace() {
       const body = ledger.body;
       if (typeof body.businessId === "string") setLedgerBusinessId(body.businessId);
       if (typeof body.displayName === "string") setLedgerName(body.displayName);
-      if (body.direction === "RECEIVABLE" || body.direction === "PAYABLE") setLedgerDirection(body.direction);
-      if (typeof body.orgBankAccountId === "string") setLedgerBankId(body.orgBankAccountId);
-      const roles = body.roleAccounts;
-      if (roles && typeof roles === "object") {
-        const map = roles as Record<string, string>;
-        if (typeof map.PRIMARY === "string") setLedgerPrimaryId(map.PRIMARY);
-        if (typeof map.SALES === "string") setLedgerSalesId(map.SALES);
-        if (typeof map.EXPENSE === "string") setLedgerExpenseId(map.EXPENSE);
-      }
+      const restoredPurpose = normalizeLedgerDirection(body.direction);
+      if (restoredPurpose) setLedgerDirection(restoredPurpose);
     } else {
       setLedgerCreateKey((current) => current || crypto.randomUUID());
     }
@@ -452,24 +449,38 @@ export function AdminWorkspace() {
 
   async function createLedger() {
     if (!sessionId || !organizationId) return;
-    const roleAccounts: Record<string, string> = { PRIMARY: ledgerPrimaryId };
-    if (ledgerDirection === "RECEIVABLE") {
-      roleAccounts.SALES = ledgerSalesId || ledgerPrimaryId;
-    } else {
-      roleAccounts.EXPENSE = ledgerExpenseId || ledgerPrimaryId;
+    const selectedPurpose = normalizeLedgerDirection(ledgerAttempt ? ledgerAttempt.body.direction : ledgerDirection);
+    if (!selectedPurpose) {
+      setLedgerPurposeError(
+        ledgerAttempt
+          ? "The unfinished ledger create has no receivable or payable purpose. Discard it and choose what the ledger tracks."
+          : "Choose what this ledger tracks before creating the ledger.",
+      );
+      return;
     }
-    roleAccounts.OPENING_BALANCE = ledgerPrimaryId;
-    roleAccounts.CLEARING = ledgerPrimaryId;
+    setLedgerPurposeError(null);
+    const accountId = accounts[0]?.id ?? "";
+    if (!ledgerAttempt && !accountId) {
+      setError("Add an account on the Accounts tab before creating a ledger.");
+      return;
+    }
+    const roleAccounts: Record<string, string> = {
+      PRIMARY: accountId,
+      OPENING_BALANCE: accountId,
+      CLEARING: accountId,
+      RETURNS: accountId,
+    };
+    if (selectedPurpose === "RECEIVABLE") roleAccounts.SALES = accountId;
+    else roleAccounts.EXPENSE = accountId;
     const body =
       ledgerAttempt?.body ??
       {
         businessId: ledgerBusinessId,
         displayName: ledgerName.trim(),
-        direction: ledgerDirection,
-        orgBankAccountId: ledgerBankId,
+        direction: selectedPurpose,
         roleAccounts,
       };
-    if (!ledgerAttempt && (!ledgerBusinessId || !ledgerName.trim() || !ledgerBankId || !ledgerPrimaryId)) return;
+    if (!ledgerAttempt && (!ledgerBusinessId || !ledgerName.trim())) return;
     const pending =
       ledgerAttempt ??
       beginPendingAdminCreate(window.sessionStorage, sessionId, {
@@ -818,9 +829,7 @@ export function AdminWorkspace() {
             Accounts
           </h2>
           <p className={styles.subheading}>
-            Create the organization chart of accounts before a business ledger. Nothing is seeded automatically, and
-            each organization chooses its own accounts. The ledger bank selector maps one of these GL accounts as the
-            organization bank account.
+            Accounts stay in the background. A ledger does not need a bank account. If this list is empty, add one account so a new ledger can be saved.
           </p>
           <p className={styles.subheading}>
             ASSET and EXPENSE use DEBIT. LIABILITY, EQUITY, and REVENUE use CREDIT.
@@ -922,7 +931,9 @@ export function AdminWorkspace() {
           <h2 id="admin-ledger-heading" className={styles.heading}>
             Ledger setup
           </h2>
-          <p className={styles.subheading}>Creates a ledger bound to the selected business ID (not the ledger ID).</p>
+          <p className={styles.subheading}>
+            A ledger is either customers who owe you, or suppliers you owe. Money added to the ledger increases what is owed. A payment or receipt reduces it, and the totals update from those entries.
+          </p>
           {ledgerAttempt && <CreateAttemptNotice label="ledger" onDiscard={discardLedgerAttempt} />}
           <div className={styles.toolbar}>
             <div className={styles.field}>
@@ -950,89 +961,41 @@ export function AdminWorkspace() {
                 onChange={(e) => setLedgerName(e.target.value)}
               />
             </div>
-            <div className={styles.field}>
-              <label htmlFor="ledger-direction">Direction</label>
-              <select
-                id="ledger-direction"
-                value={ledgerDirection}
-                disabled={ledgerAttempt != null}
-                onChange={(e) => setLedgerDirection(e.target.value as "RECEIVABLE" | "PAYABLE")}
-              >
-                <option value="RECEIVABLE">RECEIVABLE</option>
-                <option value="PAYABLE">PAYABLE</option>
-              </select>
-            </div>
           </div>
-          <div className={styles.toolbar}>
-            <div className={styles.field}>
-              <label htmlFor="ledger-bank">Organization bank account</label>
-              <p className={styles.subheading}>
-                This maps an existing GL account as the organization bank account. Create it on the Accounts tab first.
+          <fieldset className={styles.purposeFieldset} aria-describedby="ledger-purpose-help">
+            <legend>What does this ledger track?</legend>
+            <p id="ledger-purpose-help" className={styles.subheading}>
+              {LEDGER_PURPOSE_EXPLANATION}
+            </p>
+            <div className={styles.purposeChoices}>
+              {LEDGER_PURPOSE_CHOICES.map((choice) => (
+                <label key={choice.value} className={styles.purposeChoice}>
+                  <input
+                    type="radio"
+                    name="ledger-purpose"
+                    value={choice.value}
+                    checked={ledgerDirection === choice.value}
+                    disabled={ledgerAttempt != null}
+                    onChange={() => {
+                      setLedgerDirection(choice.value);
+                      setLedgerPurposeError(null);
+                    }}
+                  />
+                  <span>
+                    <span className={styles.purposeTitle}>{choice.title}</span>
+                    <span className={styles.purposeBadge}> — {choice.badge}</span>
+                    <span className={styles.purposeExample}>{choice.example}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {ledgerPurposeError ? (
+              <p className={styles.fieldError} role="alert">
+                {ledgerPurposeError}
               </p>
-              <select
-                id="ledger-bank"
-                value={ledgerBankId}
-                disabled={ledgerAttempt != null}
-                onChange={(e) => setLedgerBankId(e.target.value)}
-              >
-                <option value="">Select account</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="ledger-primary">PRIMARY role account</label>
-              <select
-                id="ledger-primary"
-                value={ledgerPrimaryId}
-                disabled={ledgerAttempt != null}
-                onChange={(e) => setLedgerPrimaryId(e.target.value)}
-              >
-                <option value="">Select account</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+            ) : null}
+          </fieldset>
           <div className={styles.toolbar}>
-            <div className={styles.field}>
-              <label htmlFor="ledger-sales">SALES (receivable)</label>
-              <select
-                id="ledger-sales"
-                value={ledgerSalesId}
-                disabled={ledgerAttempt != null}
-                onChange={(e) => setLedgerSalesId(e.target.value)}
-              >
-                <option value="">Use PRIMARY</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="ledger-expense">EXPENSE (payable)</label>
-              <select
-                id="ledger-expense"
-                value={ledgerExpenseId}
-                disabled={ledgerAttempt != null}
-                onChange={(e) => setLedgerExpenseId(e.target.value)}
-              >
-                <option value="">Use PRIMARY</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code}
-                  </option>
-                ))}
-              </select>
-            </div>
             <button type="button" className={styles.primaryButton} onClick={() => void createLedger()}>
               {ledgerAttempt ? "Retry ledger create" : "Create ledger"}
             </button>
@@ -1054,6 +1017,9 @@ export function AdminWorkspace() {
 }
 
 function adminCreateError(status: number, label: string): string {
+  if (status === 400 && label === "ledger") {
+    return "Could not create ledger. Check the business, name, and purpose, then try again.";
+  }
   if (isAmbiguousAdminStatus(status) || status === 409) {
     return `The ${label} create may already have been accepted. Retry uses the same request. Discard it only when you intend to start a new one.`;
   }

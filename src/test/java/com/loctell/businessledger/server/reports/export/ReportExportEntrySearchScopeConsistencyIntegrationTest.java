@@ -386,7 +386,6 @@ class ReportExportEntrySearchScopeConsistencyIntegrationTest extends PostgresInt
                         "AR",
                         "Recv-" + run,
                         LedgerDirection.RECEIVABLE,
-                        bank.id(),
                         Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 ar.id(),
@@ -412,7 +411,6 @@ class ReportExportEntrySearchScopeConsistencyIntegrationTest extends PostgresInt
                         "AP",
                         "Pay-" + run,
                         LedgerDirection.PAYABLE,
-                        bank.id(),
                         Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 ap.id(),

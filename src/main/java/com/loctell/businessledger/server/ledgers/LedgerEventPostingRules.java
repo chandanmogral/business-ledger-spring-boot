@@ -22,11 +22,7 @@ public final class LedgerEventPostingRules {
     public record PaiseLine(UUID accountId, boolean debit, long amountPaise) {}
 
     public static List<PaiseLine> buildEventLines(
-            EntryEventType event,
-            LedgerDirection direction,
-            long amountPaise,
-            Map<LedgerAccountRole, UUID> roles,
-            UUID orgBankAccountId) {
+            EntryEventType event, LedgerDirection direction, long amountPaise, Map<LedgerAccountRole, UUID> roles) {
         MoneyPaise.requirePositivePaise(amountPaise);
         UUID primary = requireRole(roles, LedgerAccountRole.PRIMARY);
         if (event == EntryEventType.OPENING) {
@@ -42,14 +38,18 @@ public final class LedgerEventPostingRules {
         return switch (event) {
             case INVOICE -> List.of(
                     debit(primary, amountPaise), credit(requireRole(roles, LedgerAccountRole.SALES), amountPaise));
-            case RECEIPT -> List.of(debit(orgBankAccountId, amountPaise), credit(primary, amountPaise));
+            case RECEIPT -> List.of(
+                    debit(requireRole(roles, LedgerAccountRole.OPENING_BALANCE), amountPaise),
+                    credit(primary, amountPaise));
             case CREDIT_NOTE -> List.of(
                     debit(requireRole(roles, LedgerAccountRole.RETURNS), amountPaise),
                     credit(primary, amountPaise));
             case BILL -> List.of(
                     debit(requireRole(roles, LedgerAccountRole.EXPENSE), amountPaise),
                     credit(primary, amountPaise));
-            case PAYMENT -> List.of(debit(primary, amountPaise), credit(orgBankAccountId, amountPaise));
+            case PAYMENT -> List.of(
+                    debit(primary, amountPaise),
+                    credit(requireRole(roles, LedgerAccountRole.OPENING_BALANCE), amountPaise));
             case DEBIT_NOTE -> List.of(
                     debit(primary, amountPaise), credit(requireRole(roles, LedgerAccountRole.EXPENSE), amountPaise));
             case TRANSFER_OUT -> {

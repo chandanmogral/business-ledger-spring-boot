@@ -16,7 +16,7 @@ type SessionAccountBarProps = {
 
 export function SessionAccountBar(props: SessionAccountBarProps) {
   const router = useRouter();
-  const idleLabel = useMemo(() => formatTimeRemaining(props.idleExpiresAt), [props.idleExpiresAt]);
+  const initials = useMemo(() => nameInitials(props.displayName), [props.displayName]);
 
   const pingActivity = useCallback(() => {
     const csrf = getCsrfToken();
@@ -60,13 +60,13 @@ export function SessionAccountBar(props: SessionAccountBarProps) {
 
   return (
     <div className={styles.bar} aria-label="Account">
+      <span className={styles.avatar} aria-hidden="true">
+        {initials}
+      </span>
       <div className={styles.identity}>
         <span className={styles.name}>{props.displayName}</span>
         <span className={styles.email}>{props.loginEmail}</span>
       </div>
-      <span className={styles.timer} title={`Absolute limit ${props.absoluteExpiresAt}`}>
-        Idle ~{idleLabel}
-      </span>
       {props.platform ? (
         <Link className={styles.signOut} href="/platform">
           Platform
@@ -79,11 +79,13 @@ export function SessionAccountBar(props: SessionAccountBarProps) {
   );
 }
 
-function formatTimeRemaining(iso: string): string {
-  const ms = Date.parse(iso) - Date.now();
-  if (Number.isNaN(ms) || ms <= 0) {
-    return "0m";
+function nameInitials(displayName: string): string {
+  const parts = displayName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return "•";
   }
-  const minutes = Math.ceil(ms / 60_000);
-  return `${minutes}m`;
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
 }

@@ -78,7 +78,6 @@ class ReportExportEntrySearchScopeIntegrationTest extends PostgresIntegrationSup
                                 "AR",
                                 "Recv",
                                 LedgerDirection.RECEIVABLE,
-                                bank.id(),
                                 Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ar.id(),
@@ -102,7 +101,6 @@ class ReportExportEntrySearchScopeIntegrationTest extends PostgresIntegrationSup
                                 "AP",
                                 "Pay",
                                 LedgerDirection.PAYABLE,
-                                bank.id(),
                                 Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ap.id(),

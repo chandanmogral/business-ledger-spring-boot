@@ -206,7 +206,6 @@ class ReportExportEntrySearchStatusAccessIntegrationTest extends PostgresIntegra
                         "AR",
                         "Recv",
                         LedgerDirection.RECEIVABLE,
-                        bank.id(),
                         Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 ar.id(),
@@ -232,7 +231,6 @@ class ReportExportEntrySearchStatusAccessIntegrationTest extends PostgresIntegra
                         "AP",
                         "Pay",
                         LedgerDirection.PAYABLE,
-                        bank.id(),
                         Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 ap.id(),

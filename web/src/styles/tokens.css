@@ -4,16 +4,27 @@
  */
 :root {
   /* Color */
-  --bl-color-navy: #0e2744;
-  --bl-color-teal: #0f766e;
-  --bl-color-teal-soft: #e6f4f1;
-  --bl-color-canvas: #f3f6f8;
-  --bl-color-ink: #152033;
-  --bl-color-muted: #5c6b7a;
+  --bl-color-navy: #13243a;
+  --bl-color-teal: #07866f;
+  --bl-color-teal-hover: #06695a;
+  --bl-color-teal-soft: #e2f2ed;
+  --bl-color-selected: #e2f2ed;
+  --bl-color-canvas: #f7f8f6;
+  --bl-color-ink: #13243a;
+  --bl-color-muted: #5b6a7d;
   --bl-color-line: #e2e8f0;
   --bl-color-surface: #ffffff;
   --bl-color-navy-soft: #e8eef5;
-  --bl-color-focus-ring: #0f766e;
+  --bl-color-focus-ring: #07866f;
+  --bl-color-positive: #15803d;
+  --bl-color-positive-soft: #e8f6ee;
+  --bl-color-attention: #d97706;
+  --bl-color-attention-text: #92400e;
+  --bl-color-attention-soft: #fef4e6;
+  --bl-color-negative: #b42318;
+  --bl-color-negative-soft: #fdecec;
+  --bl-color-series: #07866f;
+  --bl-color-series-secondary: #7dcec3;
 
   /* Typography */
   --bl-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
@@ -22,8 +33,9 @@
   --bl-font-size-sm: 0.875rem;
   --bl-font-size-md: 1rem;
   --bl-font-size-lg: 1.125rem;
-  --bl-font-size-xl: 1.25rem;
+  --bl-font-size-xl: 1.375rem;
   --bl-font-size-2xl: 1.5rem;
+  --bl-font-size-3xl: 1.75rem;
   --bl-font-weight-medium: 500;
   --bl-font-weight-semibold: 600;
   --bl-font-weight-bold: 700;
@@ -43,14 +55,18 @@
   /* Radii */
   --bl-radius-sm: 8px;
   --bl-radius-md: 12px;
-  --bl-radius-lg: 20px;
+  --bl-radius-lg: 16px;
   --bl-radius-pill: 999px;
 
+  /* Elevation */
+  --bl-shadow-card: 0 1px 2px rgba(19, 36, 58, 0.05);
+
   /* Layout */
-  --bl-shell-max-width: 72rem;
-  --bl-nav-rail-width: 15.5rem;
-  --bl-bottom-nav-height: 4.5rem;
-  --bl-header-height: 3.5rem;
+  --bl-shell-max-width: 80rem;
+  --bl-nav-rail-width: 13.75rem;
+  --bl-bottom-nav-height: 4.25rem;
+  --bl-header-height: 3.25rem;
+  --bl-scope-bar-height: 3.5rem;
 
   /* Focus */
   --bl-focus-offset: 2px;

@@ -6,34 +6,58 @@ const NAV_DEFINITIONS: Array<{
 }> = [
   {
     capability: "nav.overview",
-    item: { id: "overview", label: "Overview", shortLabel: "Overview", href: "/" },
+    item: { id: "overview", label: "Overview", shortLabel: "Overview", href: "/", group: "primary" },
   },
   {
     capability: "nav.ledgers",
-    item: { id: "ledgers", label: "Businesses & ledgers", shortLabel: "Ledgers", href: "/ledgers" },
+    item: { id: "ledgers", label: "Ledgers", shortLabel: "Ledgers", href: "/ledgers", group: "primary" },
   },
   {
     capability: "nav.new_entry",
-    item: { id: "new-entry", label: "New entry", shortLabel: "New", href: "/new-entry" },
+    item: {
+      id: "new-entry",
+      label: "New entry",
+      shortLabel: "New",
+      href: "/new-entry",
+      group: "primary",
+      emphasis: "action",
+    },
   },
   {
     capability: "nav.activity",
-    item: { id: "activity", label: "Activity & reports", shortLabel: "Reports", href: "/reports" },
+    item: { id: "activity", label: "Activity", shortLabel: "Activity", href: "/activity", group: "primary" },
+  },
+  {
+    capability: "nav.activity",
+    item: { id: "reports", label: "Reports", shortLabel: "Reports", href: "/reports", group: "primary" },
   },
   {
     capability: "nav.admin",
-    item: { id: "admin", label: "Administration", shortLabel: "Admin", href: "/admin" },
+    item: { id: "admin", label: "Administration", shortLabel: "Admin", href: "/admin", group: "secondary" },
   },
   {
     capability: "nav.more",
-    item: { id: "more", label: "More", shortLabel: "More", href: "/more" },
+    item: { id: "settings", label: "Settings", shortLabel: "Settings", href: "/more", group: "secondary" },
   },
 ];
 
-export function navItemsForCapabilities(capabilities: string[], pathname: string): Array<ShellNavItem & { active: boolean }> {
+export function isNavItemActive(href: string, pathname: string): boolean {
+  if (href === "/") {
+    return pathname === "/" || pathname === "/overview";
+  }
+  if (href === "/more") {
+    return pathname === "/more" || pathname === "/account" || pathname.startsWith("/account/");
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+export function navItemsForCapabilities(
+  capabilities: string[],
+  pathname: string,
+): Array<ShellNavItem & { active: boolean }> {
   const set = new Set(capabilities);
   return NAV_DEFINITIONS.filter((entry) => set.has(entry.capability)).map((entry) => ({
     ...entry.item,
-    active: pathname === entry.item.href || pathname.startsWith(`${entry.item.href}/`),
+    active: isNavItemActive(entry.item.href, pathname),
   }));
 }

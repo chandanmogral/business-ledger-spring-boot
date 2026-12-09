@@ -45,8 +45,8 @@ export default function PasswordChangePage() {
   }
 
   return (
-    <main className={styles.page}>
-      <h1>Change password</h1>
+    <section className={styles.page} aria-labelledby="password-heading">
+      <h1 id="password-heading">Change password</h1>
       <p>
         Change the initial password before continuing, or skip for this sign-in only. Skip does not clear the
         requirement. The reminder returns on the next sign-in. Later changes accept the current password or a passkey
@@ -72,7 +72,7 @@ export default function PasswordChangePage() {
       <button type="button" className={styles.secondary} disabled={working} onClick={() => void onSkip()}>
         Skip for now
       </button>
-    </main>
+    </section>
   );
 
   async function onSkip() {

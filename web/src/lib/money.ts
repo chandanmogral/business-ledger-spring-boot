@@ -25,6 +25,9 @@ export function paiseToJsonString(value: number | string | bigint): string {
   return paiseToBigInt(value).toString();
 }
 
+/** Symbol used by {@link formatInrFromPaise}. The app records amounts in INR paise. */
+export const CURRENCY_MARK = "₹";
+
 export function formatInrFromPaise(value: number | string | bigint): string {
   const paise = paiseToBigInt(value);
   const zero = BigInt(0);
@@ -35,7 +38,7 @@ export function formatInrFromPaise(value: number | string | bigint): string {
   const fractional = abs % hundred;
   const rupeesFormatted = rupees.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const frac = fractional.toString().padStart(2, "0");
-  return `${negative ? "−" : ""}₹${rupeesFormatted}.${frac}`;
+  return `${negative ? "−" : ""}${CURRENCY_MARK}${rupeesFormatted}.${frac}`;
 }
 
 export function sumPaise(values: Array<number | string | bigint>): string {

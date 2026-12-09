@@ -116,8 +116,7 @@ class ReportIntegrationTest extends PostgresIntegrationSupport {
                                 "AR Ledger",
                                 "Biz",
                                 LedgerDirection.RECEIVABLE,
-                                bank,
-                                Map.of(
+Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ar,
                                         LedgerAccountRole.SALES.name(),
@@ -135,8 +134,7 @@ class ReportIntegrationTest extends PostgresIntegrationSupport {
                                 "AR Ledger Two",
                                 "Biz2",
                                 LedgerDirection.RECEIVABLE,
-                                bank,
-                                Map.of(
+Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ar,
                                         LedgerAccountRole.SALES.name(),

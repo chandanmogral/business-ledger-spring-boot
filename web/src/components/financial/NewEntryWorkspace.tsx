@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
-import { fetchFinancialJson } from "@/lib/client/financial-fetch";
+import { fetchLedgerList } from "@/lib/client/financial-fetch";
 import { financialWriteJson } from "@/lib/client/financial-write";
 import { WriteAttemptController } from "@/lib/client/write-attempt-controller";
 import { blocksFinancialWriteNavigation } from "@/lib/client/financial-write-flow-guards";
@@ -15,12 +15,13 @@ import {
   useAmbiguousWriteRecovery,
 } from "@/lib/client/use-ambiguous-write-recovery";
 import { reduceWriteSubmitResult } from "@/lib/client/write-submit-flow";
+import { EntryEventIcon } from "@/components/shell/icons";
 import type { LedgerSummary } from "@/lib/financial/types";
-import { eventPreviewLabel, eventTypesForDirection } from "@/lib/financial/event-types";
+import { eventActivityLabel, eventEffectSentence, eventTypesForDirection } from "@/lib/financial/event-types";
+import { ledgerOptionLabel } from "@/lib/financial/ledger-purpose";
 import { rupeesToPaise } from "@/lib/financial/rupees-to-paise";
 import { canPostLedgerEntry, canTransfer } from "@/lib/financial/write-capabilities";
-import { formatInrFromPaise } from "@/lib/money";
-import { ScopeContextBanner } from "./ScopeContextBanner";
+import { CURRENCY_MARK, formatInrFromPaise } from "@/lib/money";
 import { EmptyState } from "@/components/ui/EmptyState";
 import styles from "./FinancialLayout.module.css";
 
@@ -100,7 +101,7 @@ export function NewEntryWorkspace() {
       setLedgers([]);
       return;
     }
-    void fetchFinancialJson<LedgerSummary[]>("/api/bff/financial/ledgers", scope).then((result) => {
+    void fetchLedgerList<LedgerSummary[]>(scope).then((result) => {
       if (result.ok) {
         setLedgers(result.data);
       }
@@ -111,8 +112,7 @@ export function NewEntryWorkspace() {
   const transferLedgers = ledgers.filter((ledger) => canTransfer(ledger.capabilities));
 
   const selectedLedger = postableLedgers.find((ledger) => ledger.id === form.ledgerId) ?? null;
-  const events =
-    selectedLedger != null ? eventTypesForDirection(selectedLedger.direction) : [];
+  const events = selectedLedger?.direction ? eventTypesForDirection(selectedLedger.direction) : [];
 
   function applyFormEdit(mutator: (prev: typeof form) => typeof form): void {
     const editUi = writeAttempt.current.onFormEdit();
@@ -275,238 +275,322 @@ export function NewEntryWorkspace() {
   }
 
   const previewPaise = rupeesToPaise(form.amountRupee);
-  const previewText =
-    previewPaise.ok && selectedLedger && form.eventType
-      ? eventPreviewLabel(form.eventType, selectedLedger.direction, previewPaise.paise)
-      : previewPaise.ok
-        ? `Move ${formatInrFromPaise(previewPaise.paise)} between ledgers on ${form.entryDate || "the selected date"}.`
-        : "";
+  const effectSentence =
+    selectedLedger?.direction && form.eventType
+      ? eventEffectSentence(form.eventType, selectedLedger.direction)
+      : null;
+  const sourceLedger = transferLedgers.find((ledger) => ledger.id === form.sourceLedgerId) ?? null;
+  const destinationLedger = transferLedgers.find((ledger) => ledger.id === form.destinationLedgerId) ?? null;
 
   return (
     <div className={styles.page}>
-      <header>
+      <div className={styles.entryColumn}>
         <h1 className={styles.heading}>New entry</h1>
-        <p className={styles.subheading}>Post a server-generated ledger event or paired transfer. Journal lines are created by the server.</p>
-      </header>
-      <ScopeContextBanner />
-      {allowTransfer && (
-        <div className={styles.actions}>
-          <button type="button" className={mode === "event" ? styles.primaryButton : styles.secondaryButton} onClick={() => setMode("event")}>
-            Post event
-          </button>
-          <button type="button" className={mode === "transfer" ? styles.primaryButton : styles.secondaryButton} onClick={() => setMode("transfer")}>
-            Transfer
-          </button>
-        </div>
-      )}
-      {step === "success" && (
-        <div className={styles.card} role="status">
-          <p>{mode === "event" ? "Entry posted successfully." : "Transfer posted successfully."}</p>
-          {successHref && (
-            <Link className={styles.linkButton} href={successHref}>
-              View entry
-            </Link>
-          )}
-          {transferSuccess && (
-            <div className={styles.actions}>
-              <Link className={styles.linkButton} href={`/ledgers/${transferSuccess.sourceId}/entries/${transferSuccess.outboundId}`}>
-                View outbound leg
+        {step === "success" && (
+          <div className={styles.entryCard} role="status">
+            <p>{mode === "event" ? "Entry posted successfully." : "Transfer posted successfully."}</p>
+            {successHref && (
+              <Link className={styles.linkButton} href={successHref}>
+                View entry
               </Link>
-              <Link className={styles.linkButton} href={`/ledgers/${transferSuccess.destId}/entries/${transferSuccess.inboundId}`}>
-                View inbound leg
-              </Link>
-            </div>
-          )}
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={() => {
-              setStep("form");
-              setSuccessHref(null);
-              setTransferSuccess(null);
-              writeAttempt.current.abandonUncertainAttempt();
-              void router.refresh();
-            }}
-          >
-            Post another
-          </button>
-        </div>
-      )}
-      {step !== "success" && (
-        <form className={styles.toolbar} onSubmit={goReview}>
-          {mode === "event" ? (
-            <>
-              <div className={styles.field}>
-                <label htmlFor="ledgerId">Ledger</label>
-                <select
-                  id="ledgerId"
-                  value={form.ledgerId}
-                  onChange={(event) => applyFormEdit((prev) => ({ ...prev, ledgerId: event.target.value, eventType: "" }))}
-                >
-                  <option value="">Select ledger</option>
-                  {postableLedgers.map((ledger) => (
-                    <option key={ledger.id} value={ledger.id}>
-                      {ledger.displayName} ({ledger.direction})
-                    </option>
-                  ))}
-                </select>
+            )}
+            {transferSuccess && (
+              <div className={styles.actions}>
+                <Link className={styles.linkButton} href={`/ledgers/${transferSuccess.sourceId}/entries/${transferSuccess.outboundId}`}>
+                  View outbound leg
+                </Link>
+                <Link className={styles.linkButton} href={`/ledgers/${transferSuccess.destId}/entries/${transferSuccess.inboundId}`}>
+                  View inbound leg
+                </Link>
               </div>
-              <div className={styles.field}>
-                <label htmlFor="eventType">Event type</label>
-                <select
-                  id="eventType"
-                  value={form.eventType}
-                  onChange={(event) => applyFormEdit((prev) => ({ ...prev, eventType: event.target.value }))}
-                  disabled={!form.ledgerId}
-                >
-                  <option value="">Select event</option>
-                  {events.map((eventType) => (
-                    <option key={eventType} value={eventType}>
-                      {eventType.replaceAll("_", " ")}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className={styles.field}>
-                <label htmlFor="sourceLedgerId">Source ledger</label>
-                <select
-                  id="sourceLedgerId"
-                  value={form.sourceLedgerId}
-                  onChange={(event) => applyFormEdit((prev) => ({ ...prev, sourceLedgerId: event.target.value }))}
-                >
-                  <option value="">Select source</option>
-                  {transferLedgers.map((ledger) => (
-                    <option key={ledger.id} value={ledger.id}>
-                      {ledger.displayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className={styles.field}>
-                <label htmlFor="destinationLedgerId">Destination ledger</label>
-                <select
-                  id="destinationLedgerId"
-                  value={form.destinationLedgerId}
-                  onChange={(event) => applyFormEdit((prev) => ({ ...prev, destinationLedgerId: event.target.value }))}
-                >
-                  <option value="">Select destination</option>
-                  {transferLedgers
-                    .filter((ledger) => ledger.id !== form.sourceLedgerId)
-                    .map((ledger) => (
-                      <option key={ledger.id} value={ledger.id}>
-                        {ledger.displayName}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            </>
-          )}
-          <div className={styles.field}>
-            <label htmlFor="amountRupee">Amount (INR)</label>
-            <input
-              id="amountRupee"
-              inputMode="decimal"
-              value={form.amountRupee}
-              onChange={(event) => applyFormEdit((prev) => ({ ...prev, amountRupee: event.target.value }))}
-            />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="entryDate">Entry date</label>
-            <input
-              id="entryDate"
-              type="date"
-              value={form.entryDate}
-              onChange={(event) => applyFormEdit((prev) => ({ ...prev, entryDate: event.target.value }))}
-            />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="description">Description</label>
-            <input
-              id="description"
-              value={form.description}
-              onChange={(event) => applyFormEdit((prev) => ({ ...prev, description: event.target.value }))}
-            />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="reference">Reference (optional)</label>
-            <input
-              id="reference"
-              value={form.reference}
-              onChange={(event) => applyFormEdit((prev) => ({ ...prev, reference: event.target.value }))}
-            />
-          </div>
-          {step === "form" && (
-            <button type="submit" className={styles.primaryButton} disabled={requireAbandonAck || legacySlotReconciliation}>
-              Review
-            </button>
-          )}
-        </form>
-      )}
-      {step === "review" && (
-        <div className={styles.card}>
-          <p>{previewText}</p>
-          <p className={styles.subheading}>
-            Amount (paise): {previewPaise.ok ? previewPaise.paise : "—"} · After a failed submit, retry reuses the frozen idempotency key and body until you abandon or succeed.
-          </p>
-          <div className={styles.actions}>
-            <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => setStep("form")}>
-              Back
-            </button>
+            )}
             <button
               type="button"
-              className={styles.primaryButton}
-              disabled={pending || requireAbandonAck || legacySlotReconciliation}
-              onClick={() => void submitConfirmed()}
+              className={styles.secondaryButton}
+              onClick={() => {
+                setStep("form");
+                setSuccessHref(null);
+                setTransferSuccess(null);
+                writeAttempt.current.abandonUncertainAttempt();
+                void router.refresh();
+              }}
             >
-              {pending ? "Submitting…" : "Confirm and post"}
+              Post another
             </button>
           </div>
-        </div>
-      )}
-      {statusMessage && (
-        <div className={styles.card} role="status">
-          <p>{statusMessage}</p>
-        </div>
-      )}
-      {error && (
-        <div className={styles.errorBox} role="alert">
-          <p>{error}</p>
-          {(requireAbandonAck || unresolvedAttempt) && (
-            <div className={styles.actions}>
-              <Link
-                className={styles.linkButton}
-                href={ledgerHistoryHref(mode, mode === "event" ? form.ledgerId : form.sourceLedgerId, true)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Check ledger history (new tab)
-              </Link>
-              <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => void checkCommitted()}>
-                Check if committed
+        )}
+        {step === "form" && (
+          <form className={styles.entryCard} onSubmit={goReview}>
+            {allowTransfer && (
+              <div className={styles.entryMode} role="radiogroup" aria-label="Entry mode">
+                <label className={mode === "event" ? styles.entryModeSelected : styles.entryModeOption}>
+                  <input
+                    type="radio"
+                    name="entry-mode"
+                    checked={mode === "event"}
+                    onChange={() => setMode("event")}
+                  />
+                  Record activity
+                </label>
+                <label className={mode === "transfer" ? styles.entryModeSelected : styles.entryModeOption}>
+                  <input
+                    type="radio"
+                    name="entry-mode"
+                    checked={mode === "transfer"}
+                    onChange={() => setMode("transfer")}
+                  />
+                  Transfer
+                </label>
+              </div>
+            )}
+            {mode === "event" ? (
+              <>
+                <div className={styles.field}>
+                  <label htmlFor="ledgerId">Ledger</label>
+                  <select
+                    id="ledgerId"
+                    value={form.ledgerId}
+                    onChange={(event) => applyFormEdit((prev) => ({ ...prev, ledgerId: event.target.value, eventType: "" }))}
+                  >
+                    <option value="">Select ledger</option>
+                    {postableLedgers.map((ledger) => (
+                      <option key={ledger.id} value={ledger.id}>
+                        {ledgerOptionLabel(ledger.displayName, ledger.direction)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <fieldset className={styles.eventFieldset}>
+                  <legend>What happened?</legend>
+                  {events.length > 0 ? (
+                    <div className={styles.eventGrid}>
+                      {events.map((eventType) => {
+                        const selected = form.eventType === eventType;
+                        return (
+                          <label key={eventType} className={selected ? styles.eventTileSelected : styles.eventTile}>
+                            <input
+                              type="radio"
+                              name="eventType"
+                              value={eventType}
+                              checked={selected}
+                              onChange={() => applyFormEdit((prev) => ({ ...prev, eventType }))}
+                            />
+                            <EntryEventIcon eventType={eventType} />
+                            <span>{eventActivityLabel(eventType)}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className={styles.eventEffect}>
+                      {selectedLedger
+                        ? "This ledger has no recorded purpose, so there is no activity to post."
+                        : "Select a ledger to see its activities."}
+                    </p>
+                  )}
+                  {effectSentence ? (
+                    <p className={styles.eventEffect} aria-live="polite">
+                      {effectSentence}
+                    </p>
+                  ) : null}
+                </fieldset>
+              </>
+            ) : (
+              <>
+                <div className={styles.field}>
+                  <label htmlFor="sourceLedgerId">Source ledger</label>
+                  <select
+                    id="sourceLedgerId"
+                    value={form.sourceLedgerId}
+                    onChange={(event) => applyFormEdit((prev) => ({ ...prev, sourceLedgerId: event.target.value }))}
+                  >
+                    <option value="">Select source</option>
+                    {transferLedgers.map((ledger) => (
+                      <option key={ledger.id} value={ledger.id}>
+                        {ledgerOptionLabel(ledger.displayName, ledger.direction)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="destinationLedgerId">Destination ledger</label>
+                  <select
+                    id="destinationLedgerId"
+                    value={form.destinationLedgerId}
+                    onChange={(event) => applyFormEdit((prev) => ({ ...prev, destinationLedgerId: event.target.value }))}
+                  >
+                    <option value="">Select destination</option>
+                    {transferLedgers
+                      .filter((ledger) => ledger.id !== form.sourceLedgerId)
+                      .map((ledger) => (
+                        <option key={ledger.id} value={ledger.id}>
+                          {ledgerOptionLabel(ledger.displayName, ledger.direction)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <p className={styles.eventEffect}>Moves the amount from the source ledger to the destination ledger.</p>
+              </>
+            )}
+            <div className={styles.entryPair}>
+              <div className={styles.field}>
+                <label htmlFor="amountRupee">Amount</label>
+                <div className={styles.amountField}>
+                  <span aria-hidden="true">{CURRENCY_MARK}</span>
+                  <input
+                    id="amountRupee"
+                    inputMode="decimal"
+                    value={form.amountRupee}
+                    onChange={(event) => applyFormEdit((prev) => ({ ...prev, amountRupee: event.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="entryDate">Date</label>
+                <input
+                  id="entryDate"
+                  type="date"
+                  value={form.entryDate}
+                  onChange={(event) => applyFormEdit((prev) => ({ ...prev, entryDate: event.target.value }))}
+                />
+              </div>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="description">Description (optional)</label>
+              <input
+                id="description"
+                placeholder="What was this for?"
+                value={form.description}
+                onChange={(event) => applyFormEdit((prev) => ({ ...prev, description: event.target.value }))}
+              />
+            </div>
+            <details className={styles.entryDetails}>
+              <summary>Reference (optional)</summary>
+              <div className={styles.field}>
+                <label htmlFor="reference">Reference</label>
+                <input
+                  id="reference"
+                  value={form.reference}
+                  onChange={(event) => applyFormEdit((prev) => ({ ...prev, reference: event.target.value }))}
+                />
+              </div>
+            </details>
+            <div className={styles.entryActions}>
+              <button type="submit" className={styles.primaryButton} disabled={requireAbandonAck || legacySlotReconciliation}>
+                Review entry
               </button>
             </div>
-          )}
-          {requireAbandonAck && (
-            <>
-              <label className={styles.field}>
-                <input type="checkbox" checked={abandonAck} onChange={(event) => setAbandonAck(event.target.checked)} />
-                {ABANDON_UNCERTAIN_ACK_MESSAGE}
-              </label>
-              <button type="button" className={styles.secondaryButton} onClick={() => void abandonUncertainAttempt()}>
-                Abandon uncertain attempt
+          </form>
+        )}
+        {step === "review" && (
+          <div className={styles.entryCard}>
+            <h2 className={styles.heading}>Review entry</h2>
+            <dl className={styles.reviewList}>
+              {mode === "event" ? (
+                <>
+                  <div>
+                    <dt>Ledger</dt>
+                    <dd>{selectedLedger ? ledgerOptionLabel(selectedLedger.displayName, selectedLedger.direction) : "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>Activity</dt>
+                    <dd>{form.eventType ? eventActivityLabel(form.eventType) : "—"}</dd>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <dt>From</dt>
+                    <dd>{sourceLedger ? ledgerOptionLabel(sourceLedger.displayName, sourceLedger.direction) : "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>To</dt>
+                    <dd>{destinationLedger ? ledgerOptionLabel(destinationLedger.displayName, destinationLedger.direction) : "—"}</dd>
+                  </div>
+                </>
+              )}
+              <div>
+                <dt>Amount</dt>
+                <dd>{previewPaise.ok ? formatInrFromPaise(previewPaise.paise) : "—"}</dd>
+              </div>
+              <div>
+                <dt>Date</dt>
+                <dd>{form.entryDate || "—"}</dd>
+              </div>
+              {form.description.trim() ? (
+                <div>
+                  <dt>Description</dt>
+                  <dd>{form.description.trim()}</dd>
+                </div>
+              ) : null}
+              {form.reference.trim() ? (
+                <div>
+                  <dt>Reference</dt>
+                  <dd>{form.reference.trim()}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {effectSentence ? <p className={styles.eventEffect}>{effectSentence}</p> : null}
+            <p className={styles.subheading}>
+              After a failed submit, retry reuses the same request until you abandon it or it succeeds.
+            </p>
+            <div className={styles.entryActions}>
+              <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => setStep("form")}>
+                Back
               </button>
-            </>
-          )}
-          {offerRetry && !requireAbandonAck && (
-            <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => void submitConfirmed()}>
-              Retry with same key
-            </button>
-          )}
-        </div>
-      )}
+              <button
+                type="button"
+                className={styles.primaryButton}
+                disabled={pending || requireAbandonAck || legacySlotReconciliation}
+                onClick={() => void submitConfirmed()}
+              >
+                {pending ? "Submitting…" : "Confirm and post"}
+              </button>
+            </div>
+          </div>
+        )}
+        {statusMessage && (
+          <div className={styles.entryCard} role="status">
+            <p>{statusMessage}</p>
+          </div>
+        )}
+        {error && (
+          <div className={styles.errorBox} role="alert">
+            <p>{error}</p>
+            {(requireAbandonAck || unresolvedAttempt) && (
+              <div className={styles.actions}>
+                <Link
+                  className={styles.linkButton}
+                  href={ledgerHistoryHref(mode, mode === "event" ? form.ledgerId : form.sourceLedgerId, true)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Check ledger history (new tab)
+                </Link>
+                <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => void checkCommitted()}>
+                  Check if committed
+                </button>
+              </div>
+            )}
+            {requireAbandonAck && (
+              <>
+                <label className={styles.field}>
+                  <input type="checkbox" checked={abandonAck} onChange={(event) => setAbandonAck(event.target.checked)} />
+                  {ABANDON_UNCERTAIN_ACK_MESSAGE}
+                </label>
+                <button type="button" className={styles.secondaryButton} onClick={() => void abandonUncertainAttempt()}>
+                  Abandon uncertain attempt
+                </button>
+              </>
+            )}
+            {offerRetry && !requireAbandonAck && (
+              <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => void submitConfirmed()}>
+                Retry with same key
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

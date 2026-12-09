@@ -90,7 +90,6 @@ class ReportPerformanceLoadIntegrationTest extends PostgresIntegrationSupport {
                                 "AR",
                                 "Load",
                                 LedgerDirection.RECEIVABLE,
-                                bank.id(),
                                 Map.of(
                                         LedgerAccountRole.PRIMARY.name(),
                                         ar.id(),

@@ -60,13 +60,18 @@ export function ShellScopeProvider({
 
   const pushScope = useCallback(
     async (nextScope: ScopeSelection) => {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams(window.location.search);
       if (nextScope.organizationId) {
         params.set("org", nextScope.organizationId);
+      } else {
+        params.delete("org");
       }
       if (nextScope.businessIds.length > 0) {
         params.set("business", nextScope.businessIds.join(","));
+      } else {
+        params.delete("business");
       }
+      params.delete("page");
       const query = params.toString();
       const href = query ? `${pathname}?${query}` : pathname;
       router.replace(href);
@@ -125,12 +130,6 @@ export function ShellScopeProvider({
   }, [capabilities, scopeStatus]);
 
   const navItems = navItemsForCapabilities(navCapabilities, pathname);
-  const scopeIndicator =
-    activeOrg == null
-      ? "No organization selected"
-      : scope.businessIds.length === 0
-        ? `Viewing all assigned businesses in ${activeOrg.name}`
-        : `Scoped to ${scope.businessIds.length} business(es) in ${activeOrg.name}`;
 
   const value: ShellScopeContextValue = {
     accessContext,
@@ -165,13 +164,22 @@ export function ShellScopeProvider({
               onOrganizationChange={setOrganizationId}
               onBusinessChange={setBusinessIds}
             />
-            <p className="shell-scope-status" role="status">
+            <p className="bl-sr-only" role="status">
               {scopeStatus === "forbidden"
                 ? "Selected scope is not allowed. Choose assigned organizations and businesses."
                 : scopeStatus === "loading"
                   ? "Validating scope…"
-                  : scopeIndicator}
+                  : activeOrg == null
+                    ? "No organization selected"
+                    : scope.businessIds.length === 0
+                      ? `Viewing all businesses you can access in ${activeOrg.name}`
+                      : `Viewing ${scope.businessIds.length} selected businesses in ${activeOrg.name}`}
             </p>
+            {scopeStatus === "forbidden" ? (
+              <p role="alert" className="shell-scope-alert">
+                Selected scope is not allowed. Choose assigned organizations and businesses.
+              </p>
+            ) : null}
           </>
         }
       >

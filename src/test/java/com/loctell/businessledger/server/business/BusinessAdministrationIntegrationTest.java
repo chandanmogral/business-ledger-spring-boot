@@ -85,8 +85,7 @@ class BusinessAdministrationIntegrationTest extends PostgresIntegrationSupport {
                         "Main ledger",
                         null,
                         LedgerDirection.RECEIVABLE,
-                        bank,
-                        Map.of(
+Map.of(
                                 LedgerAccountRole.PRIMARY.name(),
                                 ar,
                                 LedgerAccountRole.SALES.name(),

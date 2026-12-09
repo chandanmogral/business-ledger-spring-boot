@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { NavIcon } from "./icons";
 import styles from "./NavLink.module.css";
 
 type NavLinkProps = {
+  id: string;
   label: string;
   href: string;
   compact?: boolean;
   active?: boolean;
+  emphasis?: "action";
 };
 
-export function NavLink({ label, href, compact = false, active = false }: NavLinkProps) {
+export function NavLink({ id, label, href, compact = false, active = false, emphasis }: NavLinkProps) {
   const search = useSearchParams();
   const params = new URLSearchParams();
   const org = search.get("org");
@@ -24,13 +27,18 @@ export function NavLink({ label, href, compact = false, active = false }: NavLin
   }
   const query = params.toString();
   const destination = query ? `${href}?${query}` : href;
-  const className = [styles.link, compact ? styles.linkCompact : "", active ? styles.linkActive : ""]
+  const className = [
+    styles.link,
+    compact ? styles.linkCompact : "",
+    emphasis === "action" ? styles.linkAction : "",
+    active ? styles.linkActive : "",
+  ]
     .filter(Boolean)
     .join(" ");
 
   return (
     <Link href={destination} className={className} aria-current={active ? "page" : undefined}>
-      {!compact && <span className={styles.dot} aria-hidden />}
+      <NavIcon id={id} />
       <span>{label}</span>
     </Link>
   );

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
-import { fetchFinancialJson } from "@/lib/client/financial-fetch";
+import { fetchFinancialJson, fetchLedgerList } from "@/lib/client/financial-fetch";
 import type { EntrySearchResponse, LedgerSummary } from "@/lib/financial/types";
 import {
   DEFAULT_PAGE_SIZE,
@@ -36,7 +36,8 @@ export function ActivityWorkspace() {
   const scope = useMemo(() => ({ organizationId, businessIds }), [organizationId, businessIds]);
   const searchParams = useSearchParams();
   const router = useRouter();
-  const filters = parseActivityFilters(searchParams);
+  const query = searchParams.toString();
+  const filters = useMemo(() => parseActivityFilters(new URLSearchParams(query)), [query]);
 
   const [ledgers, setLedgers] = useState<LedgerSummary[]>([]);
   const [result, setResult] = useState<EntrySearchResponse | null>(null);
@@ -55,12 +56,14 @@ export function ActivityWorkspace() {
       setResult(null);
       return;
     }
-    void fetchFinancialJson<LedgerSummary[]>("/api/bff/financial/ledgers", scope).then((response) => {
+    void fetchLedgerList<LedgerSummary[]>(scope).then((response) => {
       if (response.ok) {
         setLedgers(response.data);
       }
     });
   }, [scope, scopeStatus, organizationId]);
+
+  const { fromDate, toDate, ledgerId, entryEvent, q, page, size } = filters;
 
   useEffect(() => {
     if (scopeStatus !== "ok" || !organizationId) {
@@ -79,28 +82,35 @@ export function ActivityWorkspace() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setResult(null);
     const timer = window.setTimeout(() => {
       void (async () => {
-        const params = new URLSearchParams(searchParams.toString());
-        params.delete("org");
-        params.delete("business");
-        const path = `/api/bff/financial/reports/entries?${params.toString()}`;
-        const response = await fetchFinancialJson<EntrySearchResponse>(path, scope);
+        const params = new URLSearchParams();
+        if (fromDate) params.set("fromDate", fromDate);
+        if (toDate) params.set("toDate", toDate);
+        if (ledgerId) params.set("ledgerId", ledgerId);
+        if (entryEvent) params.set("entryEvent", entryEvent);
+        if (q) params.set("q", q);
+        params.set("page", String(page));
+        params.set("size", String(size));
+        const response = await fetchFinancialJson<EntrySearchResponse>(
+          `/api/bff/financial/reports/entries?${params.toString()}`,
+          scope,
+        );
         if (cancelled) return;
         if (!response.ok) {
+          setResult(null);
           setError(response.status === 403 ? "Search not permitted for this scope." : "Search failed.");
         } else {
           setResult(response.data);
         }
         setLoading(false);
       })();
-    }, filters.q ? 400 : 0);
+    }, q ? 400 : 0);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [filters, scope, scopeStatus, organizationId, searchParams]);
+  }, [entryEvent, filters, fromDate, ledgerId, organizationId, page, q, scope, scopeStatus, size, toDate]);
 
   function submitFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,12 +143,12 @@ export function ActivityWorkspace() {
       return;
     }
     if (!filters.fromDate || !filters.toDate) {
-      const params = new URLSearchParams(searchParams.toString());
+      const params = new URLSearchParams(query);
       params.set("fromDate", filters.fromDate || defaultFrom);
       params.set("toDate", filters.toDate || defaultTo);
       router.replace(`/activity?${params.toString()}`);
     }
-  }, [scopeStatus, filters.fromDate, filters.toDate, defaultFrom, defaultTo, router, searchParams]);
+  }, [scopeStatus, filters.fromDate, filters.toDate, defaultFrom, defaultTo, router, query]);
 
   if (scopeStatus === "forbidden") {
     return <EmptyState title="Access denied" description="Choose an organization and businesses you are assigned to." />;
@@ -147,7 +157,7 @@ export function ActivityWorkspace() {
   return (
     <div className={styles.page}>
       <header>
-        <h1 className={styles.heading}>Activity &amp; search</h1>
+        <h1 className={styles.heading}>Activity</h1>
         <p className={styles.subheading}>
           Search posted entries in your scope. Organization-wide activity summary is available only to organization
           admins.
@@ -232,28 +242,28 @@ export function ActivityWorkspace() {
 function SearchResultsTable({ result }: { result: EntrySearchResponse }) {
   return (
     <div className={styles.tableWrap}>
-      <table className={styles.table}>
+      <table className={`${styles.table} ${styles.stack}`}>
         <thead>
           <tr>
             <th scope="col">Date</th>
             <th scope="col">Ledger</th>
             <th scope="col">Event</th>
             <th scope="col">Description</th>
-            <th scope="col">Amount</th>
+            <th scope="col" className={styles.numeric}>Amount</th>
           </tr>
         </thead>
         <tbody>
           {result.entries.map((entry) => (
             <tr key={entry.entryId}>
-              <td>{formatDateOnly(entry.entryDate)}</td>
-              <td>{entry.ledgerId}</td>
-              <td>{entry.entryEvent}</td>
-              <td>
+              <td data-label="Date">{formatDateOnly(entry.entryDate)}</td>
+              <td data-label="Ledger">{entry.ledgerId}</td>
+              <td data-label="Event">{entry.entryEvent}</td>
+              <td data-label="Description">
                 <Link className={styles.linkButton} href={`/ledgers/${entry.ledgerId}/entries/${entry.entryId}`}>
                   {entry.description}
                 </Link>
               </td>
-              <td>
+              <td data-label="Amount" className={styles.numeric}>
                 <MoneyText paise={entry.amountPaise} />
               </td>
             </tr>

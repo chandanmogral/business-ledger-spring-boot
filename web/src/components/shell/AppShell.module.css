@@ -4,107 +4,121 @@
   flex-direction: column;
 }
 
+.skip {
+  position: absolute;
+  left: var(--bl-space-3);
+  top: var(--bl-space-3);
+  z-index: 40;
+  transform: translateY(-150%);
+  background: var(--bl-color-surface);
+  color: var(--bl-color-navy);
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-sm);
+  padding: var(--bl-space-2) var(--bl-space-3);
+  text-decoration: none;
+  font-weight: var(--bl-font-weight-semibold);
+}
+
+.skip:focus {
+  transform: none;
+}
+
 .header {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--bl-space-4);
   min-height: var(--bl-header-height);
-  padding: var(--bl-space-3) var(--bl-space-4);
+  padding: 0 var(--bl-space-4);
   background: var(--bl-color-surface);
   border-bottom: 1px solid var(--bl-color-line);
 }
 
 .brand {
   display: flex;
-  flex-direction: column;
-  gap: var(--bl-space-1);
+  align-items: center;
+  gap: var(--bl-space-2);
+  min-width: 0;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: var(--bl-radius-sm);
+  background: var(--bl-color-selected);
+  color: var(--bl-color-teal);
+  flex-shrink: 0;
 }
 
 .brandTitle {
   margin: 0;
-  font-size: var(--bl-font-size-xl);
+  font-size: var(--bl-font-size-md);
   font-weight: var(--bl-font-weight-bold);
   color: var(--bl-color-navy);
   line-height: var(--bl-line-height-tight);
-}
-
-.brandSubtitle {
-  margin: 0;
-  font-size: var(--bl-font-size-sm);
-  color: var(--bl-color-muted);
+  letter-spacing: -0.01em;
 }
 
 .headerActions {
   display: flex;
   align-items: center;
-  gap: var(--bl-space-3);
-  flex-wrap: wrap;
+  gap: var(--bl-space-2);
+  min-width: 0;
   justify-content: flex-end;
 }
 
 .scopeBar {
-  padding: var(--bl-space-3) var(--bl-space-4);
+  position: sticky;
+  top: var(--bl-header-height);
+  z-index: 15;
+  padding: var(--bl-space-2) var(--bl-space-4);
   border-bottom: 1px solid var(--bl-color-line);
   background: var(--bl-color-surface);
-  display: flex;
-  flex-direction: column;
-  gap: var(--bl-space-2);
-}
-
-.phaseBadge {
-  font-size: var(--bl-font-size-xs);
-  font-weight: var(--bl-font-weight-semibold);
-  color: var(--bl-color-navy);
-  background: var(--bl-color-navy-soft);
-  border: 1px solid var(--bl-color-line);
-  border-radius: var(--bl-radius-pill);
-  padding: var(--bl-space-1) var(--bl-space-3);
-  white-space: nowrap;
 }
 
 .body {
   flex: 1;
   display: flex;
   min-height: 0;
+  align-items: stretch;
 }
 
 .rail {
   display: none;
   flex-direction: column;
   width: var(--bl-nav-rail-width);
-  padding: var(--bl-space-4);
+  padding: var(--bl-space-3);
   gap: var(--bl-space-2);
   background: var(--bl-color-surface);
   border-right: 1px solid var(--bl-color-line);
 }
 
-.railLabel {
-  margin: 0 0 var(--bl-space-2);
-  font-size: var(--bl-font-size-xs);
-  font-weight: var(--bl-font-weight-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--bl-color-muted);
-}
-
-.navList {
+.navList,
+.navSecondary {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--bl-space-1);
+  gap: 0.2rem;
+}
+
+.navSecondary {
+  margin-top: auto;
+  padding-top: var(--bl-space-3);
+  border-top: 1px solid var(--bl-color-line);
 }
 
 .main {
   flex: 1;
   min-width: 0;
   padding: var(--bl-space-4);
-  padding-bottom: calc(var(--bl-bottom-nav-height) + var(--bl-space-6));
+  padding-bottom: calc(var(--bl-bottom-nav-height) + var(--bl-space-4));
 }
 
 .mainInner {
@@ -118,17 +132,23 @@
   right: 0;
   bottom: 0;
   z-index: 20;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+  display: flex;
+  gap: 0.15rem;
+  overflow-x: auto;
   min-height: var(--bl-bottom-nav-height);
   background: var(--bl-color-surface);
   border-top: 1px solid var(--bl-color-line);
   padding: var(--bl-space-1) var(--bl-space-2) env(safe-area-inset-bottom, 0);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 960px) {
   .rail {
     display: flex;
+    position: sticky;
+    top: calc(var(--bl-header-height) + var(--bl-scope-bar-height));
+    align-self: flex-start;
+    height: calc(100dvh - var(--bl-header-height) - var(--bl-scope-bar-height));
+    overflow: auto;
   }
 
   .bottomNav {
@@ -136,7 +156,7 @@
   }
 
   .main {
-    padding: var(--bl-space-6) var(--bl-space-8);
-    padding-bottom: var(--bl-space-8);
+    padding: var(--bl-space-5) var(--bl-space-6);
+    padding-bottom: var(--bl-space-6);
   }
 }

@@ -1,3 +1,4 @@
+import { normalizeLedgerDirection } from "./ledger-purpose";
 import { paiseToJsonString } from "../money";
 import type {
   ActivityResponse,
@@ -14,8 +15,9 @@ type SpringLedgerSummary = {
   displayName: string;
   businessLabel: string;
   businessId: string;
-  direction: "RECEIVABLE" | "PAYABLE";
+  direction: unknown;
   balancePaise: string | number;
+  offsetAccountsUsePrimary?: boolean;
   capabilities?: string[];
 };
 
@@ -25,8 +27,9 @@ export function normalizeLedgerSummary(row: SpringLedgerSummary): LedgerSummary 
     displayName: row.displayName,
     businessLabel: row.businessLabel,
     businessId: row.businessId,
-    direction: row.direction,
+    direction: normalizeLedgerDirection(row.direction),
     balancePaise: paiseToJsonString(row.balancePaise),
+    offsetAccountsUsePrimary: row.offsetAccountsUsePrimary === true,
     capabilities: row.capabilities ?? [],
   };
 }

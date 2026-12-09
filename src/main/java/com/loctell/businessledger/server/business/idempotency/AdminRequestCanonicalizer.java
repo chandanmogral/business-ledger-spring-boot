@@ -22,7 +22,6 @@ public final class AdminRequestCanonicalizer {
             String displayName,
             String businessLabel,
             String direction,
-            UUID orgBankAccountId,
             Map<String, UUID> roleAccounts) {
         StringBuilder canonical = new StringBuilder();
         canonical.append("CREATE_LEDGER|").append(organizationId).append('|');
@@ -30,7 +29,6 @@ public final class AdminRequestCanonicalizer {
         canonical.append(len(displayName)).append('|');
         canonical.append(len(businessLabel)).append('|');
         canonical.append(len(direction)).append('|');
-        canonical.append(orgBankAccountId).append('|');
         TreeMap<String, UUID> sorted = new TreeMap<>();
         if (roleAccounts != null) {
             roleAccounts.forEach((role, accountId) -> sorted.put(role == null ? "" : role.trim(), accountId));

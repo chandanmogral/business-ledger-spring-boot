@@ -46,7 +46,6 @@ describe("admin create attempt persistence", () => {
         businessId: "22222222-2222-4222-8222-222222222222",
         displayName: "Main",
         direction: "RECEIVABLE",
-        orgBankAccountId: "bank",
         roleAccounts: { PRIMARY: "ar" },
       },
       CREATE_INVITATION: {
