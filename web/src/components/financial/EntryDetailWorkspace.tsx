@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { fetchFinancialJson } from "@/lib/client/financial-fetch";
+import { eventChoiceLabel } from "@/lib/financial/event-types";
 import type { LedgerEntryDetail, LedgerSummary } from "@/lib/financial/types";
 import { EntryReversalPanel } from "./EntryReversalPanel";
-import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
-import styles from "./FinancialLayout.module.css";
+import styles from "./LedgerWorkspace.module.css";
 import { formatDateOnly } from "@/lib/dates";
 import { EmptyState } from "@/components/ui/EmptyState";
 
@@ -58,17 +58,14 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
   }, [scope, scopeStatus, organizationId, ledgerId, entryId]);
 
   if (scopeStatus === "forbidden") {
-    return <EmptyState title="Access denied" description="This entry is outside your selected scope." />;
+    return <EmptyState title="No access" description="This entry is outside your selected businesses." />;
   }
 
   return (
     <div className={styles.page}>
-      <p>
-        <Link className={styles.linkButton} href={`/ledgers/${ledgerId}`}>
-          ← Back to ledger history
-        </Link>
-      </p>
-      <ScopeContextBanner />
+      <Link className={styles.backLink} href={`/ledgers/${encodeURIComponent(ledgerId)}`}>
+        ← Back to ledger
+      </Link>
       {loading && <div className={styles.skeleton} aria-busy="true" aria-label="Loading entry" />}
       {error && (
         <div className={styles.errorBox} role="alert">
@@ -78,16 +75,24 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
       {entry && (
         <>
           <header>
-            <h1 className={styles.heading}>{entry.description}</h1>
-            <p className={styles.subheading}>
-              {formatDateOnly(entry.entryDate)} · {entry.entryEvent}
+            <h1 className={styles.entryHeading}>{entry.description}</h1>
+            <p className={styles.entryMeta}>
+              {formatDateOnly(entry.entryDate)} · {entry.entryEvent.startsWith("TRANSFER")
+                ? "Transfer"
+                : eventChoiceLabel(entry.entryEvent)}
               {entry.reference ? ` · Ref ${entry.reference}` : ""}
             </p>
           </header>
-          <p>
-            Amount: <MoneyText paise={entry.amountPaise} />
-          </p>
-          <EntryLinesTable lines={entry.lines} />
+          <div className={styles.entryAmount}>
+            <span>Amount</span>
+            <strong>
+              <MoneyText paise={entry.amountPaise} />
+            </strong>
+          </div>
+          <details className={styles.accountingDetails}>
+            <summary>Accounting details</summary>
+            <EntryLinesTable lines={entry.lines} />
+          </details>
           {ledger && <EntryReversalPanel ledgerId={ledgerId} entry={entry} ledgerCapabilities={ledger.capabilities} scope={scope} />}
         </>
       )}
@@ -114,12 +119,12 @@ function EntryLinesTable({
         <tbody>
           {lines.map((line) => (
             <tr key={line.lineNumber}>
-              <td>{line.lineNumber}</td>
-              <td>{line.accountId}</td>
-              <td>
+              <td data-label="Line">{line.lineNumber}</td>
+              <td data-label="Account">{line.accountId}</td>
+              <td data-label="Debit">
                 <MoneyText paise={line.debitPaise} />
               </td>
-              <td>
+              <td data-label="Credit">
                 <MoneyText paise={line.creditPaise} />
               </td>
             </tr>

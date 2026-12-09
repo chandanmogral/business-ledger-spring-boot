@@ -195,9 +195,7 @@ export function EntryReversalPanel({ ledgerId, entry, ledgerCapabilities, scope 
       <h2 id="reverse-heading" className={styles.heading}>
         Reverse entry
       </h2>
-      <p className={styles.subheading}>
-        Creates a linked reversal entry. The original entry remains in the ledger history.
-      </p>
+      <p className={styles.subheading}>The original entry stays in the ledger history.</p>
       {!open ? (
         <button type="button" className={styles.secondaryButton} onClick={() => setOpen(true)}>
           Reverse this entry

@@ -5,11 +5,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { fetchLedgerList } from "@/lib/client/financial-fetch";
-import { ledgerPurposeLabel } from "@/lib/financial/ledger-purpose";
+import { ledgerPurposeTag } from "@/lib/financial/ledger-purpose";
 import type { LedgerSummary } from "@/lib/financial/types";
-import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
-import styles from "./FinancialLayout.module.css";
+import styles from "./LedgerWorkspace.module.css";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 export function LedgersWorkspace() {
@@ -18,6 +17,7 @@ export function LedgersWorkspace() {
   const [ledgers, setLedgers] = useState<LedgerSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
 
   const businessNames = useMemo(() => {
     const org = accessContext.organizations.find((item) => item.organizationId === organizationId);
@@ -52,7 +52,9 @@ export function LedgersWorkspace() {
 
   const grouped = useMemo(() => {
     const map = new Map<string, LedgerSummary[]>();
+    const normalizedQuery = query.trim().toLocaleLowerCase();
     for (const ledger of ledgers) {
+      if (normalizedQuery && !ledger.displayName.toLocaleLowerCase().includes(normalizedQuery)) continue;
       const key = ledger.businessId;
       const list = map.get(key) ?? [];
       list.push(ledger);
@@ -61,21 +63,31 @@ export function LedgersWorkspace() {
     return [...map.entries()].sort((a, b) =>
       (businessNames.get(a[0]) ?? a[0]).localeCompare(businessNames.get(b[0]) ?? b[0]),
     );
-  }, [ledgers, businessNames]);
+  }, [ledgers, businessNames, query]);
 
   if (scopeStatus === "forbidden") {
-    return <EmptyState title="Access denied" description="Choose an organization and businesses you are assigned to." />;
+    return <EmptyState title="No access" description="Choose businesses you can access." />;
   }
 
   return (
     <div className={styles.page}>
-      <header>
-        <h1 className={styles.heading}>Ledgers</h1>
-        <p className={styles.subheading}>
-          Grouped by business. Purpose is the receivable or payable classification used for outstanding totals. Balances come from the server.
-        </p>
+      <header className={styles.pageHeader}>
+        <div>
+          <h1 className={styles.heading}>Ledgers</h1>
+          <p className={styles.subheading}>Customer and supplier balances</p>
+        </div>
+        <label className={styles.searchField} htmlFor="ledger-list-search">
+          <span>Search ledgers</span>
+          <input
+            id="ledger-list-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search by name"
+            autoComplete="off"
+          />
+        </label>
       </header>
-      <ScopeContextBanner />
       {loading && <div className={styles.skeleton} aria-busy="true" aria-label="Loading ledgers" />}
       {error && (
         <div className={styles.errorBox} role="alert">
@@ -83,41 +95,41 @@ export function LedgersWorkspace() {
         </div>
       )}
       {!loading && !error && ledgers.length === 0 && (
-        <EmptyState title="No ledgers" description="No ledgers are visible in the selected business scope." />
+        <EmptyState title="No ledgers yet" description="Ledgers you add will appear here." />
+      )}
+      {!loading && !error && ledgers.length > 0 && grouped.length === 0 && (
+        <div className={styles.emptySearch}>
+          <h2>No matching ledgers</h2>
+          <p>Try another name.</p>
+          <button type="button" className={styles.secondaryButton} onClick={() => setQuery("")}>Clear search</button>
+        </div>
       )}
       {!loading &&
         !error &&
         grouped.map(([businessId, rows]) => (
-          <section key={businessId} aria-labelledby={`business-${businessId}`}>
-            <h2 id={`business-${businessId}`} className={styles.heading}>
+          <section key={businessId} className={styles.businessSection} aria-labelledby={`business-${businessId}`}>
+            <h2 id={`business-${businessId}`} className={styles.businessHeading}>
               {businessNames.get(businessId) ?? businessId}
+              <span>{rows.length} {rows.length === 1 ? "ledger" : "ledgers"}</span>
             </h2>
-            <div className={styles.tableWrap}>
-              <table className={`${styles.table} ${styles.stack}`}>
-                <thead>
-                  <tr>
-                    <th scope="col">Ledger</th>
-                    <th scope="col">Purpose</th>
-                    <th scope="col" className={styles.numeric}>Balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((ledger) => (
-                    <tr key={ledger.id}>
-                      <td data-label="Ledger">
-                        <Link className={styles.linkButton} href={`/ledgers/${ledger.id}`}>
-                          {ledger.displayName}
-                        </Link>
-                        {ledger.businessLabel ? ` (${ledger.businessLabel})` : null}
-                      </td>
-                      <td data-label="Purpose">{ledgerPurposeLabel(ledger.direction)}</td>
-                      <td data-label="Balance" className={styles.numeric}>
-                        <MoneyText paise={ledger.balancePaise} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className={styles.ledgerList}>
+              {rows.map((ledger) => (
+                <article key={ledger.id} className={styles.ledgerRow}>
+                  <div className={styles.ledgerIdentity}>
+                    <Link className={styles.ledgerName} href={`/ledgers/${encodeURIComponent(ledger.id)}`}>
+                      {ledger.displayName}
+                    </Link>
+                    <span className={styles.purposeTag}>{ledgerPurposeTag(ledger.direction)}</span>
+                  </div>
+                  <div className={styles.ledgerBalance}>
+                    <span>Balance</span>
+                    <strong><MoneyText paise={ledger.balancePaise} /></strong>
+                  </div>
+                  <Link className={styles.secondaryButton} href={`/ledgers/${encodeURIComponent(ledger.id)}`}>
+                    Open ledger
+                  </Link>
+                </article>
+              ))}
             </div>
           </section>
         ))}

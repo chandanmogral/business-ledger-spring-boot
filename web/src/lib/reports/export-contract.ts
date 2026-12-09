@@ -183,3 +183,66 @@ export function canonicalExportBody(body: ExportCreateBody): string {
     },
   });
 }
+
+export type ExportFieldSupport = {
+  dateRange: boolean;
+  ledger: boolean;
+  ledgerRequired: boolean;
+  entryEvent: boolean;
+  textQuery: boolean;
+};
+
+export function exportFieldSupport(reportType: CsvExportType): ExportFieldSupport {
+  switch (reportType) {
+    case "OVERVIEW":
+      return { dateRange: false, ledger: false, ledgerRequired: false, entryEvent: false, textQuery: false };
+    case "LEDGER_ACTIVITY":
+      return { dateRange: true, ledger: true, ledgerRequired: true, entryEvent: true, textQuery: false };
+    case "ORG_ACTIVITY":
+      return { dateRange: true, ledger: false, ledgerRequired: false, entryEvent: false, textQuery: false };
+    case "ENTRY_SEARCH":
+      return { dateRange: true, ledger: true, ledgerRequired: false, entryEvent: true, textQuery: true };
+  }
+}
+
+export function availableExportTypes(isOrgAdmin: boolean): Array<{ value: CsvExportType; label: string }> {
+  const options: Array<{ value: CsvExportType; label: string }> = [
+    { value: "OVERVIEW", label: "Overview balances" },
+    { value: "LEDGER_ACTIVITY", label: "Ledger activity" },
+  ];
+  if (isOrgAdmin) {
+    options.push({ value: "ORG_ACTIVITY", label: "Organization activity" });
+  }
+  options.push({ value: "ENTRY_SEARCH", label: "Entry search" });
+  return options;
+}
+
+export function buildExportCreateBody(input: {
+  reportType: CsvExportType;
+  fromDate: string;
+  toDate: string;
+  ledgerId: string;
+  entryEvent: string;
+  textQuery: string;
+  businessIds: string[];
+}): ExportCreateBody {
+  const support = exportFieldSupport(input.reportType);
+  const parameters: ExportParameters = {};
+  if (support.dateRange) {
+    if (input.fromDate) parameters.fromDate = input.fromDate;
+    if (input.toDate) parameters.toDate = input.toDate;
+  }
+  if (support.ledger && input.ledgerId) {
+    parameters.ledgerId = input.ledgerId;
+  }
+  if (support.entryEvent && input.entryEvent) {
+    parameters.entryEvent = input.entryEvent;
+  }
+  if (support.textQuery && input.textQuery.trim()) {
+    parameters.textQuery = input.textQuery.trim();
+  }
+  if (input.businessIds.length > 0) {
+    parameters.businessIds = [...input.businessIds].sort();
+  }
+  return { reportType: input.reportType, format: "CSV", parameters };
+}

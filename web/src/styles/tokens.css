@@ -4,27 +4,34 @@
  */
 :root {
   /* Color */
-  --bl-color-navy: #13243a;
-  --bl-color-teal: #07866f;
-  --bl-color-teal-hover: #06695a;
-  --bl-color-teal-soft: #e2f2ed;
-  --bl-color-selected: #e2f2ed;
-  --bl-color-canvas: #f7f8f6;
-  --bl-color-ink: #13243a;
-  --bl-color-muted: #5b6a7d;
+  --bl-color-navy: #0e2744;
+  --bl-color-navy-hover: #0a1d34;
+  --bl-color-teal: #0f766e;
+  --bl-color-teal-hover: #0b5f59;
+  --bl-color-teal-soft: #e6f4f1;
+  --bl-color-selected: #e6f4f1;
+  --bl-color-canvas: #f3f6f8;
+  --bl-color-ink: #152033;
+  --bl-color-muted: #5c6b7a;
   --bl-color-line: #e2e8f0;
   --bl-color-surface: #ffffff;
+  --bl-color-header: #ffffff;
+  --bl-color-header-ink: #0e2744;
+  --bl-color-header-muted: #5c6b7a;
+  --bl-color-scope: #ffffff;
+  --bl-color-scope-line: #e2e8f0;
+  --bl-color-rail: #ffffff;
   --bl-color-navy-soft: #e8eef5;
-  --bl-color-focus-ring: #07866f;
-  --bl-color-positive: #15803d;
-  --bl-color-positive-soft: #e8f6ee;
-  --bl-color-attention: #d97706;
-  --bl-color-attention-text: #92400e;
-  --bl-color-attention-soft: #fef4e6;
+  --bl-color-focus-ring: #0e2744;
+  --bl-color-positive: #0f766e;
+  --bl-color-positive-soft: #e6f4f1;
+  --bl-color-attention: #b45309;
+  --bl-color-attention-text: #9a3412;
+  --bl-color-attention-soft: #fff6eb;
   --bl-color-negative: #b42318;
-  --bl-color-negative-soft: #fdecec;
-  --bl-color-series: #07866f;
-  --bl-color-series-secondary: #7dcec3;
+  --bl-color-negative-soft: #fde8e7;
+  --bl-color-series: #0f766e;
+  --bl-color-series-secondary: #b45309;
 
   /* Typography */
   --bl-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
@@ -59,7 +66,7 @@
   --bl-radius-pill: 999px;
 
   /* Elevation */
-  --bl-shadow-card: 0 1px 2px rgba(19, 36, 58, 0.05);
+  --bl-shadow-card: 0 2px 8px rgba(14, 39, 68, 0.06);
 
   /* Layout */
   --bl-shell-max-width: 80rem;

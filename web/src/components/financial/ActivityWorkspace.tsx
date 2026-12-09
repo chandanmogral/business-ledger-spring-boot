@@ -8,12 +8,10 @@ import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { fetchFinancialJson, fetchLedgerList } from "@/lib/client/financial-fetch";
 import type { EntrySearchResponse, LedgerSummary } from "@/lib/financial/types";
 import {
-  DEFAULT_PAGE_SIZE,
   ENTRY_SEARCH_MIN_QUERY,
   parseActivityFilters,
   validateActivityFilters,
 } from "@/lib/financial/activity-filters";
-import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
 import styles from "./FinancialLayout.module.css";
 import { formatDateOnly, todayIsoDateOnly } from "@/lib/dates";
@@ -32,7 +30,7 @@ const EVENT_TYPES = [
 ] as const;
 
 export function ActivityWorkspace() {
-  const { organizationId, businessIds, scopeStatus, accessContext } = useShellScope();
+  const { organizationId, businessIds, scopeStatus } = useShellScope();
   const scope = useMemo(() => ({ organizationId, businessIds }), [organizationId, businessIds]);
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -44,11 +42,6 @@ export function ActivityWorkspace() {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  const isOrgAdmin = useMemo(() => {
-    const org = accessContext.organizations.find((item) => item.organizationId === organizationId);
-    return org?.orgRole === "ORG_ADMIN";
-  }, [accessContext.organizations, organizationId]);
 
   useEffect(() => {
     if (scopeStatus !== "ok" || !organizationId) {
@@ -158,12 +151,7 @@ export function ActivityWorkspace() {
     <div className={styles.page}>
       <header>
         <h1 className={styles.heading}>Activity</h1>
-        <p className={styles.subheading}>
-          Search posted entries in your scope. Organization-wide activity summary is available only to organization
-          admins.
-        </p>
       </header>
-      <ScopeContextBanner />
       <form className={styles.toolbar} onSubmit={submitFilters}>
         <div className={styles.field}>
           <label htmlFor="fromDate">From date</label>
@@ -175,8 +163,13 @@ export function ActivityWorkspace() {
         </div>
         <div className={styles.field}>
           <label htmlFor="ledgerId">Ledger</label>
-          <select id="ledgerId" name="ledgerId" defaultValue={filters.ledgerId}>
-            <option value="">All visible ledgers</option>
+          <select
+            id="ledgerId"
+            name="ledgerId"
+            key={`${filters.ledgerId}-${ledgers.length > 0 ? "loaded" : "empty"}`}
+            defaultValue={filters.ledgerId}
+          >
+            <option value="">All ledgers</option>
             {ledgers.map((ledger) => (
               <option key={ledger.id} value={ledger.id}>
                 {ledger.displayName}
@@ -185,9 +178,9 @@ export function ActivityWorkspace() {
           </select>
         </div>
         <div className={styles.field}>
-          <label htmlFor="entryEvent">Event</label>
+          <label htmlFor="entryEvent">Type</label>
           <select id="entryEvent" name="entryEvent" defaultValue={filters.entryEvent}>
-            <option value="">All events</option>
+            <option value="">All types</option>
             {EVENT_TYPES.map((event) => (
               <option key={event} value={event}>
                 {event.replaceAll("_", " ")}
@@ -196,14 +189,14 @@ export function ActivityWorkspace() {
           </select>
         </div>
         <div className={styles.field}>
-          <label htmlFor="q">Reference or description</label>
+          <label htmlFor="q">Search</label>
           <input
             id="q"
             name="q"
             type="search"
             key={filters.q}
             defaultValue={filters.q}
-            placeholder={`At least ${ENTRY_SEARCH_MIN_QUERY} characters`}
+            placeholder="Reference or description"
           />
         </div>
         <button type="submit" className={styles.primaryButton}>
@@ -223,14 +216,11 @@ export function ActivityWorkspace() {
       )}
       {result && (
         <>
-          <p className={styles.subheading}>
-            {result.totalCount} matches · page {result.page + 1} · {DEFAULT_PAGE_SIZE} per page
-            {isOrgAdmin ? " · Org-wide summary available via ledger filters" : ""}
-          </p>
+          <p className={styles.subheading}>{result.totalCount} results</p>
           {result.entries.length === 0 ? (
             <EmptyState title="No entries found" description="Adjust filters and try again." />
           ) : (
-            <SearchResultsTable result={result} />
+            <SearchResultsTable result={result} ledgers={ledgers} />
           )}
           <SearchPagination filters={filters} totalCount={result.totalCount} searchParams={searchParams} />
         </>
@@ -239,7 +229,9 @@ export function ActivityWorkspace() {
   );
 }
 
-function SearchResultsTable({ result }: { result: EntrySearchResponse }) {
+function SearchResultsTable({ result, ledgers }: { result: EntrySearchResponse; ledgers: LedgerSummary[] }) {
+  const ledgerNames = new Map(ledgers.map((ledger) => [ledger.id, ledger.displayName]));
+
   return (
     <div className={styles.tableWrap}>
       <table className={`${styles.table} ${styles.stack}`}>
@@ -256,8 +248,13 @@ function SearchResultsTable({ result }: { result: EntrySearchResponse }) {
           {result.entries.map((entry) => (
             <tr key={entry.entryId}>
               <td data-label="Date">{formatDateOnly(entry.entryDate)}</td>
-              <td data-label="Ledger">{entry.ledgerId}</td>
-              <td data-label="Event">{entry.entryEvent}</td>
+              <td data-label="Ledger">{ledgerNames.get(entry.ledgerId) ?? "Unknown ledger"}</td>
+              <td data-label="Type">
+                {entry.entryEvent
+                  .replaceAll("_", " ")
+                  .toLowerCase()
+                  .replace(/\b\w/g, (letter) => letter.toUpperCase())}
+              </td>
               <td data-label="Description">
                 <Link className={styles.linkButton} href={`/ledgers/${entry.ledgerId}/entries/${entry.entryId}`}>
                   {entry.description}

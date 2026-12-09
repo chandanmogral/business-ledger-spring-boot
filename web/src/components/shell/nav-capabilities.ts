@@ -13,6 +13,14 @@ const NAV_DEFINITIONS: Array<{
     item: { id: "ledgers", label: "Ledgers", shortLabel: "Ledgers", href: "/ledgers", group: "primary" },
   },
   {
+    capability: "nav.activity",
+    item: { id: "activity", label: "Activity", shortLabel: "Activity", href: "/activity", group: "primary" },
+  },
+  {
+    capability: "nav.activity",
+    item: { id: "reports", label: "Reports", shortLabel: "Reports", href: "/reports", group: "primary" },
+  },
+  {
     capability: "nav.new_entry",
     item: {
       id: "new-entry",
@@ -22,14 +30,6 @@ const NAV_DEFINITIONS: Array<{
       group: "primary",
       emphasis: "action",
     },
-  },
-  {
-    capability: "nav.activity",
-    item: { id: "activity", label: "Activity", shortLabel: "Activity", href: "/activity", group: "primary" },
-  },
-  {
-    capability: "nav.activity",
-    item: { id: "reports", label: "Reports", shortLabel: "Reports", href: "/reports", group: "primary" },
   },
   {
     capability: "nav.admin",

@@ -13,7 +13,7 @@
   border: 1px solid transparent;
 }
 
-.link svg {
+.link .bl-material-icon {
   flex-shrink: 0;
   color: var(--bl-color-muted);
 }
@@ -28,23 +28,23 @@
   font-weight: var(--bl-font-weight-semibold);
 }
 
-.linkActive svg {
-  color: var(--bl-color-teal);
+.linkActive .bl-material-icon {
+  color: var(--bl-color-navy);
 }
 
 .linkAction {
   justify-content: center;
-  background: var(--bl-color-teal);
+  background: var(--bl-color-navy);
   color: #fff;
   font-weight: var(--bl-font-weight-semibold);
 }
 
-.linkAction svg {
+.linkAction .bl-material-icon {
   color: #fff;
 }
 
 .linkAction:hover {
-  background: var(--bl-color-teal-hover);
+  background: var(--bl-color-navy-hover);
   color: #fff;
 }
 

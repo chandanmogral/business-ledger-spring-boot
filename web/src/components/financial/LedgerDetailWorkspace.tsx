@@ -6,11 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { fetchFinancialJson } from "@/lib/client/financial-fetch";
-import { ledgerPurposeDetail } from "@/lib/financial/ledger-purpose";
+import { eventChoiceLabel } from "@/lib/financial/event-types";
+import { ledgerPurposeTag } from "@/lib/financial/ledger-purpose";
 import type { LedgerHistoryResponse, LedgerSummary } from "@/lib/financial/types";
-import { ScopeContextBanner } from "./ScopeContextBanner";
 import { MoneyText } from "./MoneyText";
-import styles from "./FinancialLayout.module.css";
+import styles from "./LedgerWorkspace.module.css";
 import { formatDateOnly, validateDateRange } from "@/lib/dates";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { canPostLedgerEntry, canTransfer } from "@/lib/financial/write-capabilities";
@@ -114,17 +114,12 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
   }
 
   if (scopeStatus === "forbidden") {
-    return <EmptyState title="Access denied" description="This ledger is outside your selected scope." />;
+    return <EmptyState title="No access" description="This ledger is outside your selected businesses." />;
   }
 
   return (
     <div className={styles.page}>
-      <p>
-        <Link className={styles.linkButton} href="/ledgers">
-          ← Back to ledgers
-        </Link>
-      </p>
-      <ScopeContextBanner />
+      <Link className={styles.backLink} href="/ledgers">← All ledgers</Link>
       {loading && <div className={styles.skeleton} aria-busy="true" aria-label="Loading ledger" />}
       {filterError && (
         <div className={styles.errorBox} role="alert">
@@ -138,53 +133,57 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
       )}
       {!loading && !error && ledger && (
         <>
-          <header>
-            <h1 className={styles.heading}>{ledger.displayName}</h1>
-            <p className={styles.subheading}>
-              {ledgerPurposeDetail(ledger.direction).label} · Balance <MoneyText paise={ledger.balancePaise} />
-            </p>
-            <p className={styles.subheading}>{ledgerPurposeDetail(ledger.direction).explanation}</p>
+          <header className={styles.detailHeader}>
+            <div className={styles.detailIdentity}>
+              <h1 className={styles.heading}>{ledger.displayName}</h1>
+              <span className={styles.purposeTag}>{ledgerPurposeTag(ledger.direction)}</span>
+            </div>
+            <div className={styles.balanceSummary}>
+              <span>Balance</span>
+              <strong><MoneyText paise={ledger.balancePaise} /></strong>
+            </div>
             {(canPostLedgerEntry(ledger.capabilities) || canTransfer(ledger.capabilities)) && (
               <div className={styles.actions}>
                 {canPostLedgerEntry(ledger.capabilities) && (
-                  <Link className={styles.linkButton} href="/new-entry">
-                    Post entry
+                  <Link className={styles.primaryButton} href="/new-entry">
+                    Add entry
                   </Link>
                 )}
                 {canTransfer(ledger.capabilities) && (
-                  <Link className={styles.linkButton} href="/new-entry">
+                  <Link className={styles.secondaryButton} href="/new-entry">
                     Transfer
                   </Link>
                 )}
               </div>
             )}
           </header>
-          <form id="ledger-history-filters" className={styles.toolbar} onSubmit={(event) => event.preventDefault()}>
+          <form id="ledger-history-filters" className={styles.filters} onSubmit={(event) => event.preventDefault()}>
             <div className={styles.field}>
-              <label htmlFor="fromDate">From date</label>
+              <label htmlFor="fromDate">From</label>
               <input id="fromDate" name="fromDate" type="date" defaultValue={fromDate} />
             </div>
             <div className={styles.field}>
-              <label htmlFor="toDate">To date</label>
+              <label htmlFor="toDate">To</label>
               <input id="toDate" name="toDate" type="date" defaultValue={toDate} />
             </div>
             <div className={styles.field}>
-              <label htmlFor="entryEvent">Event type</label>
+              <label htmlFor="entryEvent">Activity</label>
               <select id="entryEvent" name="entryEvent" defaultValue={entryEvent}>
-                <option value="">All events</option>
+                <option value="">All activity</option>
                 {EVENT_TYPES.map((event) => (
                   <option key={event} value={event}>
-                    {event.replaceAll("_", " ")}
+                    {event.startsWith("TRANSFER") ? `Transfer ${event.endsWith("IN") ? "in" : "out"}` : eventChoiceLabel(event)}
                   </option>
                 ))}
               </select>
             </div>
             <button type="button" className={styles.primaryButton} onClick={applyFilters}>
-              Apply filters
+              Apply
             </button>
           </form>
+          <h2 className={styles.sectionTitle}>Transactions</h2>
           {!history || history.entries.length === 0 ? (
-            <EmptyState title="No posted entries" description="Try another date range or event type." />
+            <EmptyState title="No transactions" description="Try another date range or activity." />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -192,17 +191,19 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
                   <thead>
                     <tr>
                       <th scope="col">Date</th>
-                      <th scope="col">Event</th>
-                      <th scope="col">Description</th>
+                      <th scope="col">Activity</th>
+                      <th scope="col">Note</th>
                       <th scope="col">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
                     {history.entries.map((entry) => (
                       <tr key={entry.id}>
-                        <td>{formatDateOnly(entry.entryDate)}</td>
-                        <td>{entry.entryEvent}</td>
-                        <td>
+                        <td data-label="Date">{formatDateOnly(entry.entryDate)}</td>
+                        <td data-label="Activity">
+                          {entry.entryEvent.startsWith("TRANSFER") ? "Transfer" : eventChoiceLabel(entry.entryEvent)}
+                        </td>
+                        <td data-label="Note">
                           <Link
                             className={styles.linkButton}
                             href={`/ledgers/${ledgerId}/entries/${entry.id}`}
@@ -210,7 +211,7 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
                             {entry.description}
                           </Link>
                         </td>
-                        <td>
+                        <td data-label="Amount" className={styles.amount}>
                           <MoneyText paise={entry.amountPaise} />
                         </td>
                       </tr>
@@ -260,7 +261,7 @@ function HistoryPagination({
       <button type="button" className={styles.secondaryButton} disabled={page === 0} onClick={() => go(page - 1)}>
         Previous
       </button>
-      <span>Page {page + 1}</span>
+      <span>{page + 1}</span>
       <button type="button" className={styles.secondaryButton} disabled={!hasMore} onClick={() => go(page + 1)}>
         Next
       </button>

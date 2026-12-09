@@ -87,6 +87,12 @@ h3.heading {
   min-height: 7.5rem;
 }
 
+.reportCard {
+  min-height: 0;
+  padding: var(--bl-space-3) var(--bl-space-4);
+  gap: 0.25rem;
+}
+
 .metricTop {
   display: flex;
   align-items: center;
@@ -297,6 +303,33 @@ h3.heading {
 .purposeBadge {
   color: var(--bl-color-muted);
   font-size: var(--bl-font-size-xs);
+}
+
+.purposeCustomer,
+.purposeSupplier,
+.purposeUnknown {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.55rem;
+  border-radius: var(--bl-radius-pill);
+  font-size: var(--bl-font-size-xs);
+  font-weight: var(--bl-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.purposeCustomer {
+  background: var(--bl-color-positive-soft);
+  color: var(--bl-color-positive);
+}
+
+.purposeSupplier {
+  background: var(--bl-color-navy-soft);
+  color: var(--bl-color-navy);
+}
+
+.purposeUnknown {
+  background: var(--bl-color-attention-soft);
+  color: var(--bl-color-attention-text);
 }
 
 .purposeExample {
@@ -511,8 +544,14 @@ h3.heading {
   color: #fff;
 }
 
-.primaryButton:hover {
+.primaryButton:hover:not(:disabled) {
   background: var(--bl-color-teal-hover);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .secondaryButton {
@@ -521,7 +560,7 @@ h3.heading {
   color: var(--bl-color-ink);
 }
 
-.secondaryButton:hover {
+.secondaryButton:hover:not(:disabled) {
   background: var(--bl-color-canvas);
 }
 
@@ -851,5 +890,267 @@ h3.heading {
 
   .stack .numeric {
     text-align: right;
+  }
+}
+
+.reportsHeader {
+  align-items: center;
+}
+
+.dialogBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--bl-space-4);
+  background: rgba(14, 39, 68, 0.45);
+}
+
+.dialog {
+  width: min(100%, 30rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--bl-space-4);
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-lg);
+  background: var(--bl-color-surface);
+  box-shadow: 0 18px 40px rgba(14, 39, 68, 0.18);
+  padding: var(--bl-space-5);
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bl-space-3);
+}
+
+.dialogTitle {
+  margin: 0;
+  font-size: var(--bl-font-size-lg);
+  font-weight: var(--bl-font-weight-semibold);
+  color: var(--bl-color-navy);
+}
+
+.dialogClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-sm);
+  background: var(--bl-color-surface);
+  color: var(--bl-color-ink);
+  font: inherit;
+  font-size: var(--bl-font-size-sm);
+  font-weight: var(--bl-font-weight-semibold);
+  padding: 0 var(--bl-space-3);
+  cursor: pointer;
+}
+
+.dialogClose:hover {
+  background: var(--bl-color-canvas);
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bl-space-3);
+}
+
+.dialogDates {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--bl-space-3);
+}
+
+@media (min-width: 520px) {
+  .dialogDates {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.dialogStatus {
+  margin: 0;
+  font-size: var(--bl-font-size-sm);
+  color: var(--bl-color-ink);
+}
+
+.exportJobBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bl-space-3);
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-md);
+  background: var(--bl-color-canvas);
+  padding: var(--bl-space-3) var(--bl-space-4);
+  font-size: var(--bl-font-size-sm);
+}
+
+.exportJobText {
+  margin: 0;
+  color: var(--bl-color-ink);
+  font-weight: var(--bl-font-weight-medium);
+}
+
+.sectionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bl-space-3);
+}
+
+.compactDateForm {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: end;
+  gap: var(--bl-space-2);
+}
+
+.reportFilters {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: end;
+  justify-content: flex-end;
+  gap: var(--bl-space-3);
+}
+
+.compactDateField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.compactDateField label {
+  font-size: var(--bl-font-size-xs);
+  color: var(--bl-color-muted);
+}
+
+.compactDateField input {
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-sm);
+  padding: 0.35rem var(--bl-space-2);
+  min-height: 2.25rem;
+  font: inherit;
+  font-size: var(--bl-font-size-sm);
+  background: var(--bl-color-surface);
+  color: var(--bl-color-ink);
+}
+
+.compactDateForm .secondaryButton {
+  min-height: 2.25rem;
+  padding: 0.35rem var(--bl-space-3);
+}
+
+.ledgerSearchField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 0 1 16rem;
+  min-width: 12rem;
+}
+
+.ledgerSearchField label {
+  font-size: var(--bl-font-size-xs);
+  color: var(--bl-color-muted);
+}
+
+.ledgerSearchControl {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ledgerSearchControl input {
+  width: 100%;
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-sm);
+  padding: 0.35rem var(--bl-space-2);
+  min-height: 2.25rem;
+  font: inherit;
+  font-size: var(--bl-font-size-sm);
+  background: var(--bl-color-surface);
+  color: var(--bl-color-ink);
+}
+
+.ledgerSearchControl input:focus-visible {
+  outline: 2px solid var(--bl-color-teal);
+  outline-offset: 2px;
+}
+
+.ledgerSearchControl input::-webkit-search-cancel-button {
+  margin-right: 2.75rem;
+}
+
+.clearLedgerSearch {
+  position: absolute;
+  right: 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--bl-color-teal);
+  font: inherit;
+  font-size: var(--bl-font-size-xs);
+  font-weight: var(--bl-font-weight-semibold);
+  padding: 0.25rem 0.4rem;
+  cursor: pointer;
+}
+
+.clearLedgerSearch:hover {
+  text-decoration: underline;
+}
+
+.actionCol,
+.actionCell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tableRowActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--bl-space-2);
+}
+
+.tableActionButton {
+  min-height: 2rem;
+  padding: 0.25rem var(--bl-space-3);
+  font-size: var(--bl-font-size-xs);
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .reportFilters {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .compactDateForm {
+    flex-wrap: wrap;
+  }
+
+  .ledgerSearchField {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .reportFilters,
+  .compactDateForm {
+    width: 100%;
+  }
+
+  .ledgerSearchField {
+    flex-basis: 100%;
+  }
+
+  .stack .actionCell {
+    align-items: center;
   }
 }

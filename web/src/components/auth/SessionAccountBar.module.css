@@ -29,7 +29,7 @@
 .name {
   font-size: var(--bl-font-size-sm);
   font-weight: var(--bl-font-weight-semibold);
-  color: var(--bl-color-ink);
+  color: var(--bl-color-header-ink);
   line-height: var(--bl-line-height-tight);
   max-width: 12rem;
   overflow: hidden;
@@ -39,7 +39,7 @@
 
 .email {
   font-size: var(--bl-font-size-xs);
-  color: var(--bl-color-muted);
+  color: var(--bl-color-header-muted);
   max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;

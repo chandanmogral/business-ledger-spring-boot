@@ -38,7 +38,7 @@ export function NavLink({ id, label, href, compact = false, active = false, emph
 
   return (
     <Link href={destination} className={className} aria-current={active ? "page" : undefined}>
-      <NavIcon id={id} />
+      <NavIcon id={id} active={active} />
       <span>{label}</span>
     </Link>
   );
