@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Business Ledger API — organization users
-  version: 0.6.1
+  version: 0.7.0
   description: |
     Organization administrators provision password accounts. Business administrators can list only
     the users attached to businesses they administer. Ledger scope ALL preserves existing
@@ -74,6 +74,72 @@ paths:
           description: Generic validation or identity conflict
         "403":
           description: Caller is not an organization admin, or a ledger does not belong to the business
+  /api/v1/organizations/{organizationId}/users/{userId}/assignments/{businessId}/ledgers:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Replace a member's selected ledgers for one business (Phase 3E)
+      description: |
+        Explicit replacement: after success the assignment is ledgerScope SELECTED with exactly the listed
+        ledgers (duplicates ignored). Ledgers no longer listed lose access on the next request, because
+        authorization reads assignments on every request. An ALL assignment can be narrowed to SELECTED;
+        this endpoint never widens to ALL. An empty list is rejected; revoke the business assignment instead.
+        Role is unchanged (use the business assignment role endpoint).
+        Allowed for organization admins, and for business admins of that business when the target
+        assignment is not BUSINESS_ADMIN. Every ledger must be ACTIVE, in this organization and in this
+        business. Audited as LEDGER_ACCESS_REPLACED (added/removed ledger ids; no-op replacements are not audited).
+        Idempotency follows the admin-write convention: the same key and canonical body replay; a different
+        body, operation or organization returns 409.
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: businessId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ledgerIds]
+              properties:
+                ledgerIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The assignment after replacement
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  businessId: { type: string, format: uuid }
+                  businessName: { type: string }
+                  role: { type: string }
+                  ledgerScope: { type: string, enum: [SELECTED] }
+                  ledgerIds:
+                    type: array
+                    items: { type: string, format: uuid }
+        "400":
+          description: Missing Idempotency-Key, empty list, or inactive ledger
+        "403":
+          description: Caller cannot manage this business or target, target is not an active member with an active assignment, or a ledger is outside this organization or business
+        "409":
+          description: Idempotency key reused with a different request
 components:
   securitySchemes:
     bearerAuth:

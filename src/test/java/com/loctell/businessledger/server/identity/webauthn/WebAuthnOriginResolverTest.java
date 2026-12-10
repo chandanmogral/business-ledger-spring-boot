@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.identity.webauthn;
 
+import com.loctell.businessledger.server.shared.config.PasskeyAppProperties;
 import com.loctell.businessledger.server.shared.config.SecurityProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -33,6 +34,7 @@ class WebAuthnOriginResolverTest {
                 new SecurityProperties.Session(3600, 86400),
                 new SecurityProperties.RateLimit(60, 30),
                 new SecurityProperties.Cors(false, List.of()));
-        return new WebAuthnOriginResolver(props, env);
+        return new WebAuthnOriginResolver(
+                props, env, new PasskeyAppOrigins(new PasskeyAppProperties(null, null), props));
     }
 }

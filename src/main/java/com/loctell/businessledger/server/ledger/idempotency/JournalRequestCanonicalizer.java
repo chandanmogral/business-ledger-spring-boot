@@ -44,6 +44,20 @@ public final class JournalRequestCanonicalizer {
         return sha256(canonical);
     }
 
+    public static byte[] reverseTransferDigest(
+            UUID transferId, String description, String reference, String reason) {
+        String canonical =
+                "REVERSE_TRANSFER|"
+                        + transferId
+                        + '|'
+                        + lenPrefixed(normalize(description))
+                        + '|'
+                        + lenPrefixed(normalize(reference))
+                        + '|'
+                        + lenPrefixed(normalize(reason));
+        return sha256(canonical);
+    }
+
     public static byte[] postEventDigest(
             UUID ledgerId,
             String eventType,

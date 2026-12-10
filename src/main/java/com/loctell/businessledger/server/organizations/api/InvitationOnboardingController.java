@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.organizations.api;
 
+import com.loctell.businessledger.server.identity.webauthn.WebAuthnOriginResolver;
 import com.loctell.businessledger.server.identity.api.TokenResponse;
 import com.loctell.businessledger.server.identity.webauthn.WebAuthnPasskeyService;
 import com.loctell.businessledger.server.organizations.invitations.InvitationOnboardingService;
@@ -29,7 +30,7 @@ public class InvitationOnboardingController {
     @PostMapping(path = "/register/options", produces = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> options(HttpServletRequest request, @Valid @RequestBody(required = false) OptionsBody body) {
         String token = requireToken(request);
-        return onboardingService.beginOnboarding(token, request.getHeader("Origin"), body == null ? null : body.label());
+        return onboardingService.beginOnboarding(token, WebAuthnOriginResolver.ceremonyOriginHeader(request), body == null ? null : body.label());
     }
 
     @PostMapping(path = "/register/verify", produces = MediaType.APPLICATION_JSON_VALUE)

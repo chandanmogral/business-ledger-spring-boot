@@ -183,6 +183,98 @@ public class OrganizationUserService {
         return loadProvisioned(organizationId, resultId);
     }
 
+    /**
+     * Replaces a member's selected ledgers for one business. The new set is exact: ledgers not listed lose
+     * access immediately (authorization reads these rows on every request). The assignment becomes SELECTED,
+     * so an ALL assignment can be narrowed but never widened. An empty list is rejected; revoke the business
+     * assignment instead. Org admins may edit any assignment; a business admin may edit only non-admin
+     * assignments of a business they administer.
+     */
+    @Transactional
+    public DirectoryAssignment replaceLedgerAccess(
+            UUID callerId,
+            UUID organizationId,
+            UUID userId,
+            UUID businessId,
+            List<UUID> ledgerIds,
+            String idempotencyKey) {
+        authorizationService.requireManageBusinessAssignments(callerId, organizationId, businessId);
+        var business =
+                businessRepository
+                        .findByOrganizationAndId(organizationId, businessId)
+                        .filter(row -> row.status() == com.loctell.businessledger.server.business.domain.BusinessStatus.ACTIVE)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        membershipRepository
+                .findActiveMembership(organizationId, userId)
+                .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        if (ledgerIds == null
+                || ledgerIds.isEmpty()
+                || ledgerIds.size() > 500
+                || ledgerIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw LedgerValidationException.badRequest("Request validation failed");
+        }
+        List<UUID> ledgers = ledgerIds.stream().distinct().sorted().toList();
+        for (UUID ledgerId : ledgers) {
+            var ledger =
+                    ledgerRepository
+                            .findByOrganizationAndId(organizationId, ledgerId)
+                            .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+            if (!businessId.equals(ledger.businessId())) {
+                throw AuthorizationService.AuthorizationException.forbidden();
+            }
+            if (!"ACTIVE".equals(ledger.status())) {
+                throw LedgerValidationException.badRequest("Request validation failed");
+            }
+        }
+        byte[] digest = AdminRequestCanonicalizer.ledgerAccessDigest(organizationId, userId, businessId, ledgers);
+        var replay =
+                idempotencyGuard.matchingResult(
+                        organizationId, idempotencyKey, AdminWriteOperation.REPLACE_LEDGER_ACCESS, digest);
+        if (replay.isPresent()) {
+            return loadDirectoryAssignment(organizationId, userId, business.id(), business.name());
+        }
+        var scoped =
+                assignmentRepository
+                        .lockActiveScoped(organizationId, userId, businessId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        if (scoped.businessRole() == BusinessRole.BUSINESS_ADMIN
+                && !authorizationService.isOrganizationAdmin(callerId, organizationId)) {
+            throw AuthorizationService.AuthorizationException.forbidden();
+        }
+        boolean wasSelected = "SELECTED".equals(scoped.ledgerScope());
+        List<UUID> before =
+                wasSelected ? assignmentRepository.listSelectedLedgers(organizationId, userId, businessId) : List.of();
+        if (!wasSelected || !new java.util.HashSet<>(before).equals(new java.util.HashSet<>(ledgers))) {
+            assignmentRepository.replaceSelectedLedgers(organizationId, businessId, userId, ledgers);
+            List<UUID> removed = before.stream().filter(id -> !ledgers.contains(id)).toList();
+            List<UUID> added = ledgers.stream().filter(id -> !before.contains(id)).toList();
+            auditEventRepository.record(
+                    callerId,
+                    organizationId,
+                    "LEDGER_ACCESS_REPLACED",
+                    "business_user_assignment",
+                    businessId + ":" + userId,
+                    "scope=" + scoped.ledgerScope() + "->SELECTED; added=" + added + "; removed=" + removed);
+        }
+        idempotencyGuard.registerOrReplay(
+                organizationId, idempotencyKey, AdminWriteOperation.REPLACE_LEDGER_ACCESS, digest, userId);
+        return loadDirectoryAssignment(organizationId, userId, business.id(), business.name());
+    }
+
+    private DirectoryAssignment loadDirectoryAssignment(
+            UUID organizationId, UUID userId, UUID businessId, String businessName) {
+        var scoped =
+                assignmentRepository
+                        .findActiveScoped(organizationId, userId, businessId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        List<UUID> ledgers =
+                "SELECTED".equals(scoped.ledgerScope())
+                        ? assignmentRepository.listSelectedLedgers(organizationId, userId, businessId)
+                        : List.of();
+        return new DirectoryAssignment(
+                businessId, businessName, scoped.businessRole().name(), scoped.ledgerScope(), ledgers);
+    }
+
     private ProvisionedUser loadProvisioned(UUID organizationId, UUID userId) {
         var user = appUserRepository.findById(userId).orElseThrow(OrganizationUserService::conflict);
         return new ProvisionedUser(

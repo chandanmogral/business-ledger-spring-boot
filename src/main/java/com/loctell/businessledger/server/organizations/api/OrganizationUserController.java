@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -64,6 +65,25 @@ public class OrganizationUserController {
                                 .toList()),
                 BusinessController.requireIdempotencyKey(idempotencyKey));
     }
+
+    /** Phase 3E: replace the user's selected ledgers for one business (exact set; empty is rejected). */
+    @PutMapping(path = "/{userId}/assignments/{businessId}/ledgers", produces = MediaType.APPLICATION_JSON_VALUE)
+    public OrganizationUserService.DirectoryAssignment replaceLedgerAccess(
+            @PathVariable UUID organizationId,
+            @PathVariable UUID userId,
+            @PathVariable UUID businessId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ReplaceLedgerAccessRequest body) {
+        return organizationUserService.replaceLedgerAccess(
+                currentUserProvider.requireUserId(),
+                organizationId,
+                userId,
+                businessId,
+                body.ledgerIds(),
+                BusinessController.requireIdempotencyKey(idempotencyKey));
+    }
+
+    public record ReplaceLedgerAccessRequest(@NotEmpty List<@NotNull UUID> ledgerIds) {}
 
     public record ProvisionUserRequest(
             @NotBlank String firstName,

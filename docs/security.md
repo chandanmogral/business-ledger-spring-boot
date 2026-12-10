@@ -105,9 +105,40 @@ Production profiles **fail startup** if passkey/JWT settings are missing, wildca
 
 Backup passkeys, Phase 3 org provisioning, or audited platform support — no password/email fallback in Phase 2.
 
-## Mobile domain association (future)
+## Native app passkeys (Phase 3A)
 
-Production passkeys require Android Digital Asset Links and iOS Associated Domains for the real login domain (external prerequisite).
+Browser origins are unchanged: `WEBAUTHN_ALLOWED_ORIGINS` is an exact allowlist. Native apps are configured separately, and every setting is empty by default, so no app origin is accepted until it is configured.
+
+| Variable | Purpose |
+|----------|---------|
+| `WEBAUTHN_ANDROID_PACKAGE_NAME` | Android application id (for example `com.example.app`); required when a fingerprint is set |
+| `WEBAUTHN_ANDROID_CERT_SHA256` | Comma-separated SHA-256 fingerprints of the app **signing** certificates (hex, colons optional; from `keytool -list -v` or `gradlew signingReport`). Use the Play App Signing key for Play builds, and the upload/debug key only in the environments that run those builds. |
+| `WEBAUTHN_IOS_APP_IDS` | Comma-separated `TEAMID.bundle.id` values. Leave empty until the real domain exists. |
+
+**Android.** Credential Manager sends the client data origin `android:apk-key-hash:<base64url(SHA-256 of signing cert)>`. The server derives that exact string from each configured fingerprint and accepts only an exact match. There are no wildcards or prefix matches. A malformed fingerprint or package name stops startup. The app sends its origin in the `X-Passkey-App-Origin` header on the options calls (`/auth/passkey/authenticate/options`, registration options, invitation onboarding). The origin is stored with the challenge, and the assertion's client data origin must equal it. A browser challenge therefore cannot be completed with an app assertion, and the reverse is also rejected. The RP ID stays `WEBAUTHN_RP_ID`, which must be a domain the app is associated with through Digital Asset Links. Publish this at `https://<WEBAUTHN_RP_ID>/.well-known/assetlinks.json`:
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "<WEBAUTHN_ANDROID_PACKAGE_NAME>",
+    "sha256_cert_fingerprints": ["<AA:BB:...>"]
+  }
+}]
+```
+
+The fingerprints must match `WEBAUTHN_ANDROID_CERT_SHA256`. The app also needs an `asset_statements` resource that points at the domain. Without a real, published domain, Android passkeys cannot work. `localhost` and the test RP ID are not valid for this.
+
+**iOS (fail-closed).** iOS passkeys report the web origin `https://<WEBAUTHN_RP_ID>`; there is no separate app origin. When `WEBAUTHN_IOS_APP_IDS` is set, startup fails unless `WEBAUTHN_RP_ID` is a real domain (not `localhost`) and `https://<WEBAUTHN_RP_ID>` is in `WEBAUTHN_ALLOWED_ORIGINS`. No domain is assumed. Publish `https://<WEBAUTHN_RP_ID>/.well-known/apple-app-site-association` with `Content-Type: application/json` and no redirects:
+
+```json
+{ "webcredentials": { "apps": ["<TEAMID>.<bundle id>"] } }
+```
+
+The app needs the Associated Domains entitlement `webcredentials:<WEBAUTHN_RP_ID>`.
+
+The Flutter passkey button stays gated until a real domain is configured and these files are published (external prerequisite).
 
 ## Deferred
 

@@ -4,5 +4,6 @@ public enum JournalWriteOperation {
     CREATE_DRAFT,
     REVERSE,
     POST_EVENT,
-    TRANSFER
+    TRANSFER,
+    REVERSE_TRANSFER
 }

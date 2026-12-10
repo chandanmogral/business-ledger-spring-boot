@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Business Ledger API — reports (Phase 5)
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Read-only aggregates and exports in integer paise.
     Date filters use inclusive `journal_entry.entry_date` calendar dates.
@@ -33,6 +33,52 @@ paths:
           name: businessId
           schema: { type: string, format: uuid }
           description: Repeatable; narrows ledgers included in totals (authorization-checked)
+  /api/v1/organizations/{organizationId}/reports/summary:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Receivable/payable totals, six monthly buckets and per-business event totals (Phase 3D)
+      description: |
+        Aggregated in PostgreSQL over the caller's visible ACTIVE ledgers (any active member; org admins see
+        all ledgers), optionally narrowed by businessId (each business authorization-checked). INR paise.
+        - receivablePaise / payablePaise: CURRENT outstanding balance (same rule as ledger balancePaise:
+          net of receipts, payments, credit/debit notes, transfers and reversals), summed by ledger direction.
+          Not limited by fromDate/toDate.
+        - months: six calendar months ending with the month of asOfDate (default: today in the organization
+          time zone), bucketed by entry_date. Gross amountPaise of POSTED entries, transfers included;
+          OPENING entries, reversed originals and reversal entries excluded.
+        - businesses: per business of the visible ledgers, within fromDate..toDate inclusive (entry_date), the
+          same activity rule but transfers excluded: entryCount plus one gross total per event type.
+          Ledgers without a business are grouped under businessId null.
+        - Drafts / pending entries never count (ledger entries are always POSTED).
+        These rules mirror the app's demo behaviour (countsAsActivity). Whether reports should instead
+        show net figures or include reversal activity is an open product decision.
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: toDate
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: asOfDate
+          schema: { type: string, format: date }
+          description: Last month of the six-month window; defaults to today in the organization time zone
+        - in: query
+          name: businessId
+          schema: { type: string, format: uuid }
+          description: Repeatable; narrows ledgers (authorization-checked)
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportSummary" }
+        "400":
+          description: Missing or inverted date range, or aggregate overflow
+        "403":
+          description: Not an active member, or a requested business is not readable
   /api/v1/organizations/{organizationId}/reports/date-semantics:
     get:
       security: [{ bearerAuth: [] }]
@@ -141,6 +187,40 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    ReportSummary:
+      type: object
+      properties:
+        organizationTimezone: { type: string, example: Asia/Kolkata }
+        fromDate: { type: string, format: date }
+        toDate: { type: string, format: date }
+        asOfDate: { type: string, format: date }
+        receivablePaise: { type: integer, format: int64 }
+        payablePaise: { type: integer, format: int64 }
+        months:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            type: object
+            properties:
+              month: { type: string, format: date, description: "First day of the month" }
+              receivablePaise: { type: integer, format: int64 }
+              payablePaise: { type: integer, format: int64 }
+        businesses:
+          type: array
+          items:
+            type: object
+            properties:
+              businessId: { type: string, format: uuid, nullable: true }
+              businessName: { type: string, nullable: true }
+              entryCount: { type: integer }
+              invoicePaise: { type: integer, format: int64 }
+              receiptPaise: { type: integer, format: int64 }
+              creditNotePaise: { type: integer, format: int64 }
+              billPaise: { type: integer, format: int64 }
+              paymentPaise: { type: integer, format: int64 }
+              debitNotePaise: { type: integer, format: int64 }
+        semantics: { type: string, description: "Human-readable statement of the rules above" }
     CreateExportRequest:
       type: object
       required: [reportType, format, parameters]

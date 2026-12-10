@@ -16,10 +16,16 @@ import com.loctell.businessledger.server.organizations.persistence.OrganizationM
 import com.loctell.businessledger.server.organizations.persistence.OrganizationRepository;
 import org.springframework.stereotype.Service;
 
+import com.loctell.businessledger.server.reports.persistence.ReportSummaryRepository;
+
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -33,6 +39,7 @@ public class ReportService {
     private final LedgerAccountRoleRepository ledgerAccountRoleRepository;
     private final OrganizationRepository organizationRepository;
     private final LedgerRepository ledgerRepository;
+    private final ReportSummaryRepository reportSummaryRepository;
 
     public ReportService(
             AuthorizationService authorizationService,
@@ -41,7 +48,9 @@ public class ReportService {
             JournalEntryRepository journalEntryRepository,
             LedgerAccountRoleRepository ledgerAccountRoleRepository,
             OrganizationRepository organizationRepository,
-            LedgerRepository ledgerRepository) {
+            LedgerRepository ledgerRepository,
+            ReportSummaryRepository reportSummaryRepository) {
+        this.reportSummaryRepository = reportSummaryRepository;
         this.authorizationService = authorizationService;
         this.membershipRepository = membershipRepository;
         this.ledgerJournalService = ledgerJournalService;
@@ -87,6 +96,118 @@ public class ReportService {
     public record EntrySearchPage(List<EntrySearchRow> entries, int page, int size, int totalCount) {}
 
     public record ReportDateSemantics(String organizationTimezone, String entryDateFieldMeaning) {}
+
+    public static final String SUMMARY_SEMANTICS =
+            "receivablePaise/payablePaise: current outstanding balance (same rule as ledger balancePaise; net of"
+                    + " receipts, payments, notes, transfers and reversals), summed by ledger direction over the"
+                    + " caller's visible ACTIVE ledgers; not limited by the date range. months: six calendar months"
+                    + " ending with the month of asOfDate (default: today in the organization time zone), by"
+                    + " entry_date; gross amountPaise of POSTED entries including transfers, excluding OPENING,"
+                    + " reversed originals and reversal entries. businesses: same activity rule within fromDate..toDate"
+                    + " (inclusive entry_date), excluding transfers; one total per event type plus entryCount."
+                    + " Only POSTED entries count; drafts never appear on ledgers. All amounts are INR paise.";
+
+    public record MonthTotals(LocalDate month, long receivablePaise, long payablePaise) {}
+
+    public record BusinessTotals(
+            UUID businessId,
+            String businessName,
+            int entryCount,
+            long invoicePaise,
+            long receiptPaise,
+            long creditNotePaise,
+            long billPaise,
+            long paymentPaise,
+            long debitNotePaise) {}
+
+    public record SummaryReport(
+            String organizationTimezone,
+            LocalDate fromDate,
+            LocalDate toDate,
+            LocalDate asOfDate,
+            long receivablePaise,
+            long payablePaise,
+            List<MonthTotals> months,
+            List<BusinessTotals> businesses,
+            String semantics) {}
+
+    /**
+     * Phase 3D: receivable/payable totals, six monthly buckets and per-business event totals, all
+     * aggregated in PostgreSQL over the ledgers the caller can read (optionally narrowed to businesses).
+     */
+    public SummaryReport summary(
+            UUID callerId,
+            UUID organizationId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            LocalDate asOfDate,
+            List<UUID> businessIds) {
+        authorizationService.requireActiveMembership(callerId, organizationId);
+        validateDateRange(fromDate, toDate);
+        String tz = organizationRepository.findTimezoneOrDefault(organizationId);
+        ZoneId zone = OrganizationTimezoneSupport.parseZoneId(tz);
+        LocalDate asOf = asOfDate != null ? asOfDate : LocalDate.now(zone);
+        boolean orgAdmin =
+                membershipRepository
+                        .findActiveMembership(organizationId, callerId)
+                        .map(m -> m.orgRole() == OrgRole.ORG_ADMIN)
+                        .orElse(false);
+        List<UUID> ledgerIds =
+                restrictVisibleLedgersToBusinessScope(
+                                ledgerRepository.listVisibleToUser(organizationId, callerId, orgAdmin),
+                                callerId,
+                                organizationId,
+                                businessIds)
+                        .stream()
+                        .filter(l -> "ACTIVE".equals(l.status()))
+                        .map(LedgerRow::id)
+                        .distinct()
+                        .toList();
+        var totals = reportSummaryRepository.outstandingByDirection(organizationId, ledgerIds);
+        YearMonth last = YearMonth.from(asOf);
+        YearMonth first = last.minusMonths(5);
+        Map<YearMonth, long[]> buckets = new LinkedHashMap<>();
+        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
+            buckets.put(m, new long[2]);
+        }
+        for (var row :
+                reportSummaryRepository.monthlyActivity(
+                        organizationId, ledgerIds, first.atDay(1), last.atEndOfMonth())) {
+            long[] bucket = buckets.get(YearMonth.from(row.month()));
+            if (bucket == null) {
+                continue;
+            }
+            int index = "RECEIVABLE".equals(row.direction()) ? 0 : 1;
+            bucket[index] = ReportPaiseMath.addExact(bucket[index], row.totalPaise(), "Monthly activity");
+        }
+        List<MonthTotals> months =
+                buckets.entrySet().stream()
+                        .map(e -> new MonthTotals(e.getKey().atDay(1), e.getValue()[0], e.getValue()[1]))
+                        .toList();
+        List<BusinessTotals> businesses =
+                reportSummaryRepository.businessTotals(organizationId, ledgerIds, fromDate, toDate).stream()
+                        .map(r -> new BusinessTotals(
+                                r.businessId(),
+                                r.businessName(),
+                                r.entryCount(),
+                                r.invoicePaise(),
+                                r.receiptPaise(),
+                                r.creditNotePaise(),
+                                r.billPaise(),
+                                r.paymentPaise(),
+                                r.debitNotePaise()))
+                        .toList();
+        return new SummaryReport(
+                tz,
+                fromDate,
+                toDate,
+                asOf,
+                totals.receivablePaise(),
+                totals.payablePaise(),
+                months,
+                businesses,
+                SUMMARY_SEMANTICS);
+    }
 
     public ReportDateSemantics dateSemantics(UUID callerId, UUID organizationId) {
         authorizationService.requireActiveMembership(callerId, organizationId);

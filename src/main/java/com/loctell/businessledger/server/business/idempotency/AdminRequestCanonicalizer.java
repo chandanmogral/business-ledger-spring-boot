@@ -72,6 +72,18 @@ public final class AdminRequestCanonicalizer {
         return canonical.toString();
     }
 
+    public static byte[] ledgerAccessDigest(
+            UUID organizationId, UUID userId, UUID businessId, List<UUID> ledgerIds) {
+        List<String> sorted =
+                ledgerIds == null ? List.of() : ledgerIds.stream().map(UUID::toString).distinct().sorted().toList();
+        StringBuilder canonical = new StringBuilder();
+        canonical.append("REPLACE_LEDGER_ACCESS|").append(organizationId).append('|');
+        canonical.append(userId).append('|').append(businessId).append('|');
+        canonical.append(sorted.size()).append('|');
+        sorted.forEach(id -> canonical.append(id).append(';'));
+        return sha256(canonical.toString());
+    }
+
     private static String len(String value) {
         String text = value == null ? "" : value.trim();
         return text.length() + ":" + text;

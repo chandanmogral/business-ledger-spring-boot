@@ -201,7 +201,7 @@ public class JournalEntryService {
         }
         if (original.ledgerId() != null && original.transferId() != null) {
             throw LedgerValidationException.badRequest(
-                    "Transfer-linked entries cannot be reversed individually; paired transfer reversal is not yet supported");
+                    "Transfer-linked entries cannot be reversed individually; reverse the transfer instead");
         }
         List<JournalEntryLine> originalLines = journalEntryRepository.findLinesByEntryId(entryId);
         List<LineInput> swapped = new ArrayList<>();

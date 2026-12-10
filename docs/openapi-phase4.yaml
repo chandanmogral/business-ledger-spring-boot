@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Business Ledger API — general ledger and ledgers (Phase 4)
-  version: 0.4.2
+  version: 0.5.0
   description: |
     **Preferred financial writes:** ledger-scoped routes under `/ledgers` with integer paise.
     Organization `/journal-entries` routes are legacy decimal-major compatibility (see docs/legacy-journal-api-deprecation.md).
@@ -37,7 +37,15 @@ paths:
   /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/entries/{entryId}:
     get:
       security: [{ bearerAuth: [] }]
-      summary: Posted entry detail (paise lines)
+      summary: Posted entry detail (paise lines, creator, postedAt, reversal reason, account names)
+      responses:
+        "200":
+          description: Entry detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerEntryDetail" }
+        "403":
+          description: No ledger read access, or entry not in this organization and ledger
   /api/v1/organizations/{organizationId}/ledgers/{ledgerId}/events:
     post:
       security: [{ bearerAuth: [] }]
@@ -50,6 +58,64 @@ paths:
     get:
       security: [{ bearerAuth: [] }]
       summary: Transfer detail
+  /api/v1/organizations/{organizationId}/ledgers/transfers/{transferId}/reverse:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reverse both sides of a transfer atomically (Phase 3B)
+      description: |
+        Posts one reversal entry on the source ledger and one on the destination ledger in a single
+        transaction, or neither. Each reversal links to its original (reversesEntryId / reversedByEntryId)
+        and carries the original transferId. Posted history is never deleted or edited.
+        Requires ledger-manage on BOTH ledgers (org admin, MANAGER grant, or a business role that grants
+        manage), re-checked against current membership on every request. Concurrent requests are
+        serialized on the transfer row; exactly one succeeds. Audited as LEDGER_TRANSFER_REVERSED.
+        Individual reversal of a transfer-linked entry stays rejected.
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: transferId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description, reason]
+              properties:
+                description: { type: string }
+                reference: { type: string }
+                reason: { type: string, description: "Required, non-blank; stored on both reversal entries" }
+      responses:
+        "200":
+          description: Created, or replayed for the same key and identical body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransferReversal" }
+        "400":
+          description: Missing Idempotency-Key, blank reason, transfer already reversed, or transfer not reversible (one-sided or inconsistent)
+        "403":
+          description: Transfer not in this organization, or caller lacks manage on either ledger
+        "409":
+          description: Same Idempotency-Key used with a different request or operation
+  /api/v1/organizations/{organizationId}/ledgers/transfers/{transferId}/reversal:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reversal of a transfer (requires ledger read on both ledgers; 403 if not reversed)
+      responses:
+        "200":
+          description: Transfer reversal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransferReversal" }
   /api/v1/organizations/{organizationId}/ledger-writes/idempotency-keys/{idempotencyKey}:
     get:
       security: [{ bearerAuth: [] }]
@@ -100,7 +166,7 @@ components:
       required: [accountId]
       properties:
         accountId: { type: string, format: uuid }
-        debit: { type: string, example: "100.00", description: "Legacy decimal majors; prefer ledger paise API }
+        debit: { type: string, example: "100.00", description: "Legacy decimal majors; prefer ledger paise API" }
         credit: { type: string, example: "0.00" }
     LedgerEvent:
       type: object
@@ -127,8 +193,52 @@ components:
           description: Presentation-only; server re-checks every write
     LedgerEntryDetail:
       type: object
+      description: |
+        Returned by entry detail, history, event post, reverse and transfer responses.
+        Phase 3C added creator/poster identity, server timestamps, the stored reversal reason and
+        account labels per line. Display names are app_user.display_name only (never email or username).
       properties:
         id: { type: string, format: uuid }
+        entryDate: { type: string, format: date, description: "Business date chosen by the user (org-local calendar date)" }
+        description: { type: string }
+        reference: { type: string, nullable: true }
+        entryEvent: { type: string }
+        amountPaise: { type: integer, format: int64 }
         transferId: { type: string, format: uuid, nullable: true }
         reversesEntryId: { type: string, format: uuid, nullable: true }
         reversedByEntryId: { type: string, format: uuid, nullable: true }
+        createdByUserId: { type: string, format: uuid }
+        createdByDisplayName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, description: "Server time the row was written (UTC)" }
+        postedByUserId: { type: string, format: uuid, nullable: true }
+        postedByDisplayName: { type: string, nullable: true }
+        postedAt: { type: string, format: date-time, nullable: true, description: "Server time the entry was posted (UTC); distinct from entryDate" }
+        reversalReason:
+          type: string
+          nullable: true
+          description: Stored reason on the reversal row. For a reversal entry its own reason; for a reversed original the reason of the entry that reversed it; null otherwise.
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/LedgerLine" }
+    TransferReversal:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transferId: { type: string, format: uuid }
+        sourceLedgerId: { type: string, format: uuid }
+        destinationLedgerId: { type: string, format: uuid }
+        amountPaise: { type: integer, format: int64 }
+        reason: { type: string }
+        reversedByUserId: { type: string, format: uuid }
+        reversedAt: { type: string, format: date-time }
+        outboundReversal: { $ref: "#/components/schemas/LedgerEntryDetail" }
+        inboundReversal: { $ref: "#/components/schemas/LedgerEntryDetail" }
+    LedgerLine:
+      type: object
+      properties:
+        lineNumber: { type: integer }
+        accountId: { type: string, format: uuid }
+        accountCode: { type: string, nullable: true }
+        accountName: { type: string, nullable: true }
+        debitPaise: { type: integer, format: int64 }
+        creditPaise: { type: integer, format: int64 }

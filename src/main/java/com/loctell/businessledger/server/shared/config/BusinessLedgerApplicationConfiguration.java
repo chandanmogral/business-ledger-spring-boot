@@ -6,7 +6,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableConfigurationProperties({SecurityProperties.class, LocalOnlyBootstrapProperties.class, InvitationProperties.class})
+@EnableConfigurationProperties({
+    SecurityProperties.class,
+    LocalOnlyBootstrapProperties.class,
+    InvitationProperties.class,
+    PasskeyAppProperties.class
+})
 public class BusinessLedgerApplicationConfiguration {
 
     @Bean

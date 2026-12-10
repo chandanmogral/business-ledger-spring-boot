@@ -95,6 +95,12 @@ public class LedgerJournalService {
 
     public record TransferDetail(TransferRow transfer, EntryWithLines outbound, EntryWithLines inbound) {}
 
+    public record TransferReversalDetail(
+            LedgerTransferRepository.TransferReversalRow reversal,
+            TransferRow transfer,
+            EntryWithLines outboundReversal,
+            EntryWithLines inboundReversal) {}
+
     public List<LedgerDetail> listLedgers(UUID callerId, UUID organizationId) {
         authorizationService.requireActiveMembership(callerId, organizationId);
         boolean orgAdmin =
@@ -438,6 +444,205 @@ public class LedgerJournalService {
         authorizationService.requireLedgerManage(callerId, organizationId, original.ledgerId());
         return journalEntryService.reversePosted(
                 callerId, organizationId, entryId, description, reference, reversalReason, idempotencyKey);
+    }
+
+    /**
+     * Reverses both sides of a transfer in one transaction, or neither. Each side gets a reversal
+     * entry linked to its original (reverses_entry_id / reversed_by_entry_id) and to the original
+     * transfer (transfer_id), and the pair is recorded in ledger_transfer_reversal. Requires a
+     * reason and ledger-manage access on both ledgers, re-checked on every request.
+     */
+    @Transactional
+    public TransferReversalDetail reverseTransfer(
+            UUID callerId,
+            UUID organizationId,
+            UUID transferId,
+            String description,
+            String reference,
+            String reason,
+            String idempotencyKey) {
+        TransferRow unlocked =
+                ledgerTransferRepository
+                        .findById(organizationId, transferId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        authorizationService.requireLedgerManage(callerId, organizationId, unlocked.sourceLedgerId());
+        authorizationService.requireLedgerManage(callerId, organizationId, unlocked.destinationLedgerId());
+        if (reason == null || reason.isBlank()) {
+            throw LedgerValidationException.badRequest("Reversal reason is required");
+        }
+        if (description == null || description.isBlank()) {
+            throw LedgerValidationException.badRequest("Description is required");
+        }
+        byte[] digest =
+                JournalRequestCanonicalizer.reverseTransferDigest(transferId, description, reference, reason);
+        TransferRow transfer =
+                ledgerTransferRepository
+                        .lockById(organizationId, transferId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        var retry =
+                idempotencyGuard.findRetryMatch(
+                        organizationId, idempotencyKey, JournalWriteOperation.REVERSE_TRANSFER, digest);
+        if (retry.isPresent()) {
+            return loadTransferReversalByOutbound(organizationId, retry.get().entry().id());
+        }
+        if (ledgerTransferRepository.findReversalByTransfer(organizationId, transferId).isPresent()) {
+            throw LedgerValidationException.badRequest("Transfer is already reversed");
+        }
+        JournalEntry outbound =
+                journalEntryRepository
+                        .findByOrganizationAndId(organizationId, transfer.outboundEntryId())
+                        .orElseThrow(() -> LedgerValidationException.badRequest("Transfer is not reversible"));
+        JournalEntry inbound =
+                journalEntryRepository
+                        .findByOrganizationAndId(organizationId, transfer.inboundEntryId())
+                        .orElseThrow(() -> LedgerValidationException.badRequest("Transfer is not reversible"));
+        requireReversibleSide(outbound, transfer, transfer.sourceLedgerId(), EntryEventType.TRANSFER_OUT);
+        requireReversibleSide(inbound, transfer, transfer.destinationLedgerId(), EntryEventType.TRANSFER_IN);
+
+        List<JournalEntryLine> outLines =
+                swappedLines(organizationId, journalEntryRepository.findLinesByEntryId(outbound.id()));
+        List<JournalEntryLine> inLines =
+                swappedLines(organizationId, journalEntryRepository.findLinesByEntryId(inbound.id()));
+        Instant postedAt = Instant.now();
+        String trimmedReason = reason.trim();
+        JournalEntry outReversal =
+                journalEntryRepository.insertLedgerReversalPosted(
+                        organizationId,
+                        outbound.ledgerId(),
+                        outbound.amountPaise(),
+                        outbound.entryEvent(),
+                        outbound.entryDate(),
+                        description.trim(),
+                        blankToNull(reference),
+                        trimmedReason,
+                        callerId,
+                        callerId,
+                        outbound.id(),
+                        postedAt);
+        JournalEntry inReversal =
+                journalEntryRepository.insertLedgerReversalPosted(
+                        organizationId,
+                        inbound.ledgerId(),
+                        inbound.amountPaise(),
+                        inbound.entryEvent(),
+                        inbound.entryDate(),
+                        description.trim(),
+                        blankToNull(reference),
+                        trimmedReason,
+                        callerId,
+                        callerId,
+                        inbound.id(),
+                        postedAt);
+        journalEntryRepository.insertLines(organizationId, outReversal.id(), outLines);
+        journalEntryRepository.insertLines(organizationId, inReversal.id(), inLines);
+        journalEntryRepository.updateTransferId(organizationId, outReversal.id(), transferId);
+        journalEntryRepository.updateTransferId(organizationId, inReversal.id(), transferId);
+        if (!journalEntryRepository.linkReversalOnOriginal(organizationId, outbound.id(), outReversal.id())
+                || !journalEntryRepository.linkReversalOnOriginal(organizationId, inbound.id(), inReversal.id())) {
+            // Throwing rolls back both sides, so a transfer is never left half reversed.
+            throw LedgerValidationException.badRequest("Transfer is already reversed");
+        }
+        UUID reversalId =
+                ledgerTransferRepository.insertReversal(
+                        organizationId, transferId, outReversal.id(), inReversal.id(), trimmedReason, callerId);
+        var resolved =
+                idempotencyGuard.registerOrResolve(
+                        organizationId, idempotencyKey, JournalWriteOperation.REVERSE_TRANSFER, digest, outReversal.id());
+        if (!resolved.entry().id().equals(outReversal.id())) {
+            return loadTransferReversalByOutbound(organizationId, resolved.entry().id());
+        }
+        auditEventRepository.record(
+                callerId,
+                organizationId,
+                "LEDGER_TRANSFER_REVERSED",
+                "ledger_transfer",
+                transferId.toString(),
+                "reversalId=" + reversalId);
+        return loadTransferReversalByOutbound(organizationId, outReversal.id());
+    }
+
+    public TransferReversalDetail getTransferReversal(UUID callerId, UUID organizationId, UUID transferId) {
+        TransferRow row =
+                ledgerTransferRepository
+                        .findById(organizationId, transferId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        authorizationService.requireLedgerRead(callerId, organizationId, row.sourceLedgerId());
+        authorizationService.requireLedgerRead(callerId, organizationId, row.destinationLedgerId());
+        var reversal =
+                ledgerTransferRepository
+                        .findReversalByTransfer(organizationId, transferId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        return loadTransferReversalByOutbound(organizationId, reversal.outboundReversalEntryId());
+    }
+
+    private static void requireReversibleSide(
+            JournalEntry entry, TransferRow transfer, UUID expectedLedgerId, EntryEventType expectedEvent) {
+        boolean valid =
+                entry.status() == JournalEntryStatus.POSTED
+                        && expectedLedgerId.equals(entry.ledgerId())
+                        && transfer.id().equals(entry.transferId())
+                        && expectedEvent.name().equals(entry.entryEvent())
+                        && entry.reversesEntryId() == null
+                        && entry.amountPaise() != null
+                        && entry.amountPaise() == transfer.amountPaise();
+        if (!valid) {
+            throw LedgerValidationException.badRequest("Transfer is not reversible");
+        }
+        if (entry.reversedByEntryId() != null) {
+            throw LedgerValidationException.badRequest("Transfer is already reversed");
+        }
+    }
+
+    private List<JournalEntryLine> swappedLines(UUID organizationId, List<JournalEntryLine> originals) {
+        if (originals.size() < 2) {
+            throw LedgerValidationException.badRequest("Transfer is not reversible");
+        }
+        long debits = 0L;
+        long credits = 0L;
+        List<JournalEntryLine> swapped = new java.util.ArrayList<>();
+        for (JournalEntryLine line : originals) {
+            chartOfAccountsService.requireActiveAccount(organizationId, line.accountId());
+            swapped.add(
+                    new JournalEntryLine(
+                            UUID.randomUUID(),
+                            organizationId,
+                            null,
+                            line.lineNumber(),
+                            line.accountId(),
+                            line.creditAmount(),
+                            line.debitAmount(),
+                            line.creditPaise(),
+                            line.debitPaise(),
+                            Instant.now()));
+            debits = Math.addExact(debits, line.creditPaise());
+            credits = Math.addExact(credits, line.debitPaise());
+        }
+        if (debits != credits) {
+            throw LedgerValidationException.badRequest("Journal entry is not balanced");
+        }
+        return swapped;
+    }
+
+    private TransferReversalDetail loadTransferReversalByOutbound(UUID organizationId, UUID outboundReversalEntryId) {
+        var reversal =
+                ledgerTransferRepository
+                        .findReversalByOutboundEntry(organizationId, outboundReversalEntryId)
+                        .orElseThrow(IdempotencyConflictException::new);
+        TransferRow transfer =
+                ledgerTransferRepository.findById(organizationId, reversal.transferId()).orElseThrow();
+        JournalEntry out =
+                journalEntryRepository
+                        .findByOrganizationAndId(organizationId, reversal.outboundReversalEntryId())
+                        .orElseThrow();
+        JournalEntry in =
+                journalEntryRepository
+                        .findByOrganizationAndId(organizationId, reversal.inboundReversalEntryId())
+                        .orElseThrow();
+        return new TransferReversalDetail(
+                reversal,
+                transfer,
+                new EntryWithLines(out, journalEntryRepository.findLinesByEntryId(out.id())),
+                new EntryWithLines(in, journalEntryRepository.findLinesByEntryId(in.id())));
     }
 
     private LedgerDetail detailFor(UUID callerId, UUID organizationId, LedgerRow ledger) {

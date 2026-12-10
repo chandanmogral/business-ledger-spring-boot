@@ -7,8 +7,10 @@ import com.loctell.businessledger.server.ledgers.LedgerJournalService;
 import com.loctell.businessledger.server.ledgers.LedgerJournalService.LedgerDetail;
 import com.loctell.businessledger.server.ledgers.LedgerJournalService.LedgerHistoryPage;
 import com.loctell.businessledger.server.ledgers.LedgerJournalService.TransferDetail;
+import com.loctell.businessledger.server.ledgers.LedgerJournalService.TransferReversalDetail;
 import com.loctell.businessledger.server.ledgers.domain.EntryEventType;
 import com.loctell.businessledger.server.ledgers.domain.LedgerDirection;
+import com.loctell.businessledger.server.ledgers.persistence.EntryPresentationRepository;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository.LedgerRow;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.shared.json.ExactLongPaiseDeserializer;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -40,14 +43,17 @@ public class LedgerJournalController {
     private final LedgerJournalService ledgerJournalService;
     private final CurrentUserProvider currentUserProvider;
     private final AuthorizationService authorizationService;
+    private final LedgerEntryPresenter entryPresenter;
 
     public LedgerJournalController(
             LedgerJournalService ledgerJournalService,
             CurrentUserProvider currentUserProvider,
-            AuthorizationService authorizationService) {
+            AuthorizationService authorizationService,
+            LedgerEntryPresenter entryPresenter) {
         this.ledgerJournalService = ledgerJournalService;
         this.currentUserProvider = currentUserProvider;
         this.authorizationService = authorizationService;
+        this.entryPresenter = entryPresenter;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -112,13 +118,14 @@ public class LedgerJournalController {
                         entryEvent,
                         page,
                         size);
-        return LedgerHistoryResponse.from(history);
+        return LedgerHistoryResponse.from(history, entryPresenter.load(organizationId, history.entries()));
     }
 
     @GetMapping(path = "/{ledgerId}/entries/{entryId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public LedgerEntryResponse getEntry(
             @PathVariable UUID organizationId, @PathVariable UUID ledgerId, @PathVariable UUID entryId) {
-        return LedgerEntryResponse.from(
+        return entryPresenter.present(
+                organizationId,
                 ledgerJournalService.getLedgerEntry(
                         currentUserProvider.requireUserId(), organizationId, ledgerId, entryId));
     }
@@ -140,7 +147,7 @@ public class LedgerJournalController {
                         body.description(),
                         body.reference(),
                         idempotencyKey);
-        return LedgerEntryResponse.from(result);
+        return entryPresenter.present(organizationId, result);
     }
 
     @PostMapping(path = "/transfers", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -159,13 +166,50 @@ public class LedgerJournalController {
                         body.description(),
                         body.reference(),
                         idempotencyKey);
-        return TransferResponse.from(detail);
+        return TransferResponse.from(detail, entryPresenter.load(organizationId, transferBundles(detail)));
     }
 
     @GetMapping(path = "/transfers/{transferId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public TransferResponse getTransfer(@PathVariable UUID organizationId, @PathVariable UUID transferId) {
-        return TransferResponse.from(
-                ledgerJournalService.getTransfer(currentUserProvider.requireUserId(), organizationId, transferId));
+        TransferDetail detail =
+                ledgerJournalService.getTransfer(currentUserProvider.requireUserId(), organizationId, transferId);
+        return TransferResponse.from(detail, entryPresenter.load(organizationId, transferBundles(detail)));
+    }
+
+    @PostMapping(path = "/transfers/{transferId}/reverse", produces = MediaType.APPLICATION_JSON_VALUE)
+    public TransferReversalResponse reverseTransfer(
+            @PathVariable UUID organizationId,
+            @PathVariable UUID transferId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ReverseTransferRequest body) {
+        TransferReversalDetail detail =
+                ledgerJournalService.reverseTransfer(
+                        currentUserProvider.requireUserId(),
+                        organizationId,
+                        transferId,
+                        body.description(),
+                        body.reference(),
+                        body.reason(),
+                        com.loctell.businessledger.server.business.api.BusinessController.requireIdempotencyKey(
+                                idempotencyKey));
+        return TransferReversalResponse.from(
+                detail,
+                entryPresenter.load(organizationId, List.of(detail.outboundReversal(), detail.inboundReversal())));
+    }
+
+    @GetMapping(path = "/transfers/{transferId}/reversal", produces = MediaType.APPLICATION_JSON_VALUE)
+    public TransferReversalResponse getTransferReversal(
+            @PathVariable UUID organizationId, @PathVariable UUID transferId) {
+        TransferReversalDetail detail =
+                ledgerJournalService.getTransferReversal(
+                        currentUserProvider.requireUserId(), organizationId, transferId);
+        return TransferReversalResponse.from(
+                detail,
+                entryPresenter.load(organizationId, List.of(detail.outboundReversal(), detail.inboundReversal())));
+    }
+
+    private static List<EntryWithLines> transferBundles(TransferDetail detail) {
+        return List.of(detail.outbound(), detail.inbound());
     }
 
     @PostMapping(path = "/{ledgerId}/entries/{entryId}/reverse", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -185,7 +229,7 @@ public class LedgerJournalController {
                         body.reference(),
                         body.reason(),
                         idempotencyKey);
-        return LedgerEntryResponse.from(result);
+        return entryPresenter.present(organizationId, result);
     }
 
     public record CreateLedgerRequest(
@@ -213,6 +257,35 @@ public class LedgerJournalController {
     public record ReverseLedgerEntryRequest(
             @NotBlank String description, String reference, @NotBlank String reason) {}
 
+    public record ReverseTransferRequest(
+            @NotBlank String description, String reference, @NotBlank String reason) {}
+
+    public record TransferReversalResponse(
+            UUID id,
+            UUID transferId,
+            UUID sourceLedgerId,
+            UUID destinationLedgerId,
+            long amountPaise,
+            String reason,
+            UUID reversedByUserId,
+            Instant reversedAt,
+            LedgerEntryResponse outboundReversal,
+            LedgerEntryResponse inboundReversal) {
+        static TransferReversalResponse from(TransferReversalDetail detail, LedgerEntryPresenter.Context context) {
+            return new TransferReversalResponse(
+                    detail.reversal().id(),
+                    detail.transfer().id(),
+                    detail.transfer().sourceLedgerId(),
+                    detail.transfer().destinationLedgerId(),
+                    detail.transfer().amountPaise(),
+                    detail.reversal().reason(),
+                    detail.reversal().reversedByUserId(),
+                    detail.reversal().createdAt(),
+                    LedgerEntryResponse.from(detail.outboundReversal(), context),
+                    LedgerEntryResponse.from(detail.inboundReversal(), context));
+        }
+    }
+
     public record LedgerSummaryResponse(
             UUID id,
             String displayName,
@@ -237,11 +310,11 @@ public class LedgerJournalController {
     }
 
     public record LedgerHistoryResponse(int page, int size, List<LedgerEntryResponse> entries) {
-        static LedgerHistoryResponse from(LedgerHistoryPage page) {
+        static LedgerHistoryResponse from(LedgerHistoryPage page, LedgerEntryPresenter.Context context) {
             return new LedgerHistoryResponse(
                     page.page(),
                     page.size(),
-                    page.entries().stream().map(LedgerEntryResponse::from).toList());
+                    page.entries().stream().map(e -> LedgerEntryResponse.from(e, context)).toList());
         }
     }
 
@@ -255,9 +328,17 @@ public class LedgerJournalController {
             UUID transferId,
             UUID reversesEntryId,
             UUID reversedByEntryId,
+            UUID createdByUserId,
+            String createdByDisplayName,
+            Instant createdAt,
+            UUID postedByUserId,
+            String postedByDisplayName,
+            Instant postedAt,
+            String reversalReason,
             List<LedgerLineResponse> lines) {
-        static LedgerEntryResponse from(EntryWithLines bundle) {
+        static LedgerEntryResponse from(EntryWithLines bundle, LedgerEntryPresenter.Context context) {
             JournalEntry e = bundle.entry();
+            EntryPresentationRepository.EntryMeta meta = context.meta(e.id());
             return new LedgerEntryResponse(
                     e.id(),
                     e.entryDate(),
@@ -268,14 +349,28 @@ public class LedgerJournalController {
                     e.transferId(),
                     e.reversesEntryId(),
                     e.reversedByEntryId(),
-                    bundle.lines().stream().map(LedgerLineResponse::from).toList());
+                    e.createdByUserId(),
+                    meta == null ? null : meta.createdByDisplayName(),
+                    e.createdAt(),
+                    e.postedByUserId(),
+                    meta == null ? null : meta.postedByDisplayName(),
+                    e.postedAt(),
+                    meta == null ? null : meta.reversalReason(),
+                    bundle.lines().stream().map(line -> LedgerLineResponse.from(line, context)).toList());
         }
     }
 
-    public record LedgerLineResponse(int lineNumber, UUID accountId, long debitPaise, long creditPaise) {
-        static LedgerLineResponse from(JournalEntryLine line) {
+    public record LedgerLineResponse(
+            int lineNumber, UUID accountId, String accountCode, String accountName, long debitPaise, long creditPaise) {
+        static LedgerLineResponse from(JournalEntryLine line, LedgerEntryPresenter.Context context) {
+            EntryPresentationRepository.AccountLabel account = context.account(line.accountId());
             return new LedgerLineResponse(
-                    line.lineNumber(), line.accountId(), line.debitPaise(), line.creditPaise());
+                    line.lineNumber(),
+                    line.accountId(),
+                    account == null ? null : account.code(),
+                    account == null ? null : account.name(),
+                    line.debitPaise(),
+                    line.creditPaise());
         }
     }
 
@@ -286,14 +381,14 @@ public class LedgerJournalController {
             long amountPaise,
             LedgerEntryResponse outbound,
             LedgerEntryResponse inbound) {
-        static TransferResponse from(TransferDetail detail) {
+        static TransferResponse from(TransferDetail detail, LedgerEntryPresenter.Context context) {
             return new TransferResponse(
                     detail.transfer().id(),
                     detail.transfer().sourceLedgerId(),
                     detail.transfer().destinationLedgerId(),
                     detail.transfer().amountPaise(),
-                    LedgerEntryResponse.from(detail.outbound()),
-                    LedgerEntryResponse.from(detail.inbound()));
+                    LedgerEntryResponse.from(detail.outbound(), context),
+                    LedgerEntryResponse.from(detail.inbound(), context));
         }
     }
 }

@@ -522,13 +522,13 @@ public class JournalEntryRepository {
         return outstandingPaise(organizationId, ledgerId, null, null, null);
     }
 
-    public long outstandingPaise(
-            UUID organizationId, UUID ledgerId, LocalDate fromDate, LocalDate toDate, String entryEvent) {
-        StringBuilder sql =
-                new StringBuilder(
-                        """
-                        SELECT COALESCE(SUM(
-                          (CASE WHEN je.reverses_entry_id IS NOT NULL THEN -1 ELSE 1 END)
+    /**
+     * Signed effect of one posted ledger entry {@code je} on its ledger's outstanding balance.
+     * Shared with report aggregates so balances and report totals cannot drift apart.
+     */
+    public static final String OUTSTANDING_EFFECT_SQL =
+            """
+            (CASE WHEN je.reverses_entry_id IS NOT NULL THEN -1 ELSE 1 END)
                           * (CASE je.entry_event
                               WHEN 'OPENING' THEN COALESCE(je.amount_paise, 0)
                               WHEN 'INVOICE' THEN COALESCE(je.amount_paise, 0)
@@ -540,6 +540,17 @@ public class JournalEntryRepository {
                               WHEN 'DEBIT_NOTE' THEN -COALESCE(je.amount_paise, 0)
                               WHEN 'TRANSFER_OUT' THEN -COALESCE(je.amount_paise, 0)
                               ELSE 0 END)
+            """;
+
+    public long outstandingPaise(
+            UUID organizationId, UUID ledgerId, LocalDate fromDate, LocalDate toDate, String entryEvent) {
+        StringBuilder sql =
+                new StringBuilder(
+                        """
+                        SELECT COALESCE(SUM(
+                        """
+                                + OUTSTANDING_EFFECT_SQL
+                                + """
                         ), 0)
                         FROM app.journal_entry je
                         WHERE je.organization_id = :orgId

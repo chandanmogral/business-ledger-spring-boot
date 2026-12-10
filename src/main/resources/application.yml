@@ -60,6 +60,13 @@ management:
       application: ${spring.application.name}
 
 business-ledger:
+  # Native-app passkey origins (Phase 3A). Empty = no app origin accepted. See docs/security.md.
+  passkey-apps:
+    android:
+      package-name: ${WEBAUTHN_ANDROID_PACKAGE_NAME:}
+      signing-cert-sha256: ${WEBAUTHN_ANDROID_CERT_SHA256:}
+    ios:
+      app-ids: ${WEBAUTHN_IOS_APP_IDS:}
   report-exports:
     storage-type: ${REPORT_EXPORT_STORAGE_TYPE:local}
     storage-base-path: ${REPORT_EXPORT_STORAGE_PATH:./data/report-exports}

@@ -123,6 +123,90 @@ public class BusinessUserAssignmentRepository {
         }
     }
 
+    /** Locks the active assignment row so concurrent ledger-access replacements are serialized. */
+    public Optional<ScopedAssignment> lockActiveScoped(UUID organizationId, UUID userId, UUID businessId) {
+        return jdbc.sql(
+                        """
+                        SELECT business_role, ledger_scope
+                        FROM app.business_user_assignment
+                        WHERE organization_id = :organizationId
+                          AND user_id = :userId
+                          AND business_id = :businessId
+                          AND status = 'ACTIVE'
+                          AND revoked_at IS NULL
+                        FOR UPDATE
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .param("businessId", businessId)
+                .query((rs, rowNum) ->
+                        new ScopedAssignment(
+                                BusinessRole.valueOf(rs.getString("business_role")), rs.getString("ledger_scope")))
+                .optional();
+    }
+
+    public List<UUID> listSelectedLedgers(UUID organizationId, UUID userId, UUID businessId) {
+        return jdbc.sql(
+                        """
+                        SELECT ledger_id
+                        FROM app.business_assignment_ledger
+                        WHERE organization_id = :organizationId
+                          AND user_id = :userId
+                          AND business_id = :businessId
+                        ORDER BY ledger_id
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .param("businessId", businessId)
+                .query(UUID.class)
+                .list();
+    }
+
+    /**
+     * Replaces the selected ledgers of an active assignment with exactly {@code ledgerIds} and sets
+     * its scope to SELECTED. Callers lock the assignment first and validate the ledgers.
+     */
+    public void replaceSelectedLedgers(UUID organizationId, UUID businessId, UUID userId, List<UUID> ledgerIds) {
+        jdbc.sql(
+                        """
+                        UPDATE app.business_user_assignment
+                        SET ledger_scope = 'SELECTED'
+                        WHERE organization_id = :organizationId
+                          AND business_id = :businessId
+                          AND user_id = :userId
+                          AND status = 'ACTIVE'
+                          AND revoked_at IS NULL
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .update();
+        jdbc.sql(
+                        """
+                        DELETE FROM app.business_assignment_ledger
+                        WHERE organization_id = :organizationId
+                          AND business_id = :businessId
+                          AND user_id = :userId
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .update();
+        for (UUID ledgerId : ledgerIds) {
+            jdbc.sql(
+                            """
+                            INSERT INTO app.business_assignment_ledger (
+                              organization_id, business_id, user_id, ledger_id
+                            ) VALUES (:organizationId, :businessId, :userId, :ledgerId)
+                            """)
+                    .param("organizationId", organizationId)
+                    .param("businessId", businessId)
+                    .param("userId", userId)
+                    .param("ledgerId", ledgerId)
+                    .update();
+        }
+    }
+
     public record AssignmentRow(UUID businessId, BusinessRole businessRole, String ledgerScope) {}
 
     public record ScopedAssignment(BusinessRole businessRole, String ledgerScope) {}

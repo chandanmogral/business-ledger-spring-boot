@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Business Ledger API — identity & provisioning
-  version: 0.3.0
+  version: 0.4.0
 paths:
   /api/v1/health:
     get:
@@ -12,6 +12,9 @@ paths:
   /api/v1/auth/passkey/authenticate/options:
     post:
       summary: Start passkey sign-in
+      parameters:
+        - $ref: "#/components/parameters/CeremonyOrigin"
+        - $ref: "#/components/parameters/PasskeyAppOrigin"
       requestBody:
         content:
           application/json:
@@ -38,6 +41,9 @@ paths:
       security:
         - bearerAuth: []
       summary: Start passkey registration (authenticated)
+      parameters:
+        - $ref: "#/components/parameters/CeremonyOrigin"
+        - $ref: "#/components/parameters/PasskeyAppOrigin"
       responses:
         "200":
           description: Registration options
@@ -90,7 +96,14 @@ paths:
             type: string
         - in: header
           name: Origin
-          required: true
+          required: false
+          description: Browser origin; must exactly match WEBAUTHN_ALLOWED_ORIGINS. Required unless X-Passkey-App-Origin is sent.
+          schema:
+            type: string
+        - in: header
+          name: X-Passkey-App-Origin
+          required: false
+          description: Native Android app origin (android:apk-key-hash:...), used only when Origin is absent. Must exactly match one derived from the configured signing certificates (docs/security.md).
           schema:
             type: string
       responses:
@@ -146,7 +159,14 @@ paths:
             type: string
         - in: header
           name: Origin
-          required: true
+          required: false
+          description: Browser origin; must exactly match WEBAUTHN_ALLOWED_ORIGINS. Required unless X-Passkey-App-Origin is sent.
+          schema:
+            type: string
+        - in: header
+          name: X-Passkey-App-Origin
+          required: false
+          description: Native Android app origin (android:apk-key-hash:...), used only when Origin is absent. Must exactly match one derived from the configured signing certificates (docs/security.md).
           schema:
             type: string
       responses:
@@ -297,6 +317,21 @@ paths:
         "403":
           description: Forbidden
 components:
+  parameters:
+    CeremonyOrigin:
+      in: header
+      name: Origin
+      required: false
+      description: Browser origin; must exactly match WEBAUTHN_ALLOWED_ORIGINS. Required unless X-Passkey-App-Origin is sent.
+      schema:
+        type: string
+    PasskeyAppOrigin:
+      in: header
+      name: X-Passkey-App-Origin
+      required: false
+      description: Native Android app origin (android:apk-key-hash:...), used only when Origin is absent. Must exactly match one derived from the configured signing certificates (docs/security.md).
+      schema:
+        type: string
   securitySchemes:
     bearerAuth:
       type: http

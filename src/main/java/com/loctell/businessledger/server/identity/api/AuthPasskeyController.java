@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.identity.api;
 
+import com.loctell.businessledger.server.identity.webauthn.WebAuthnOriginResolver;
 import com.loctell.businessledger.server.identity.session.SessionTokenService;
 import com.loctell.businessledger.server.identity.webauthn.WebAuthnPasskeyService;
 import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
@@ -29,7 +30,7 @@ public class AuthPasskeyController {
 
     @PostMapping(path = "/authenticate/options", produces = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> authenticateOptions(HttpServletRequest request) {
-        return webAuthnPasskeyService.beginAuthentication(request.getHeader("Origin"));
+        return webAuthnPasskeyService.beginAuthentication(WebAuthnOriginResolver.ceremonyOriginHeader(request));
     }
 
     @PostMapping(path = "/authenticate/verify", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -43,7 +44,7 @@ public class AuthPasskeyController {
     public Map<String, Object> registerOptions(
             HttpServletRequest request, @Valid @RequestBody(required = false) RegisterOptionsRequest body) {
         UUID userId = currentUserProvider.requireUserId();
-        return webAuthnPasskeyService.beginRegistration(userId, request.getHeader("Origin"), body == null ? null : body.label());
+        return webAuthnPasskeyService.beginRegistration(userId, WebAuthnOriginResolver.ceremonyOriginHeader(request), body == null ? null : body.label());
     }
 
     @PostMapping(path = "/register/verify", produces = MediaType.APPLICATION_JSON_VALUE)

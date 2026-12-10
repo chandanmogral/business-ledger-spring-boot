@@ -63,6 +63,18 @@ public class ReportController {
         return ActivityResponse.from(fromDate, toDate, summary);
     }
 
+    /** Phase 3D: totals by direction, six monthly buckets and per-business event totals (paise). */
+    @GetMapping(path = "/summary", produces = MediaType.APPLICATION_JSON_VALUE)
+    public com.loctell.businessledger.server.reports.ReportService.SummaryReport summary(
+            @PathVariable UUID organizationId,
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            @RequestParam(required = false) LocalDate asOfDate,
+            @RequestParam(required = false) List<UUID> businessId) {
+        return reportService.summary(
+                currentUserProvider.requireUserId(), organizationId, fromDate, toDate, asOfDate, businessId);
+    }
+
     @GetMapping(path = "/date-semantics", produces = MediaType.APPLICATION_JSON_VALUE)
     public DateSemanticsResponse dateSemantics(@PathVariable UUID organizationId) {
         var semantics = reportService.dateSemantics(currentUserProvider.requireUserId(), organizationId);

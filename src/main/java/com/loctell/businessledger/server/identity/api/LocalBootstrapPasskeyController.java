@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.identity.api;
 
+import com.loctell.businessledger.server.identity.webauthn.WebAuthnOriginResolver;
 import com.loctell.businessledger.server.identity.bootstrap.LocalBootstrapEnrollmentService;
 import com.loctell.businessledger.server.identity.session.SessionTokenService;
 import com.loctell.businessledger.server.identity.webauthn.WebAuthnPasskeyService;
@@ -45,7 +46,7 @@ public class LocalBootstrapPasskeyController {
         UUID userId = enrollmentService.resolveBootstrapUserId(enrollmentToken);
         enrollmentService.assertEligibleForBootstrapRegistration(userId, enrollmentToken);
         return webAuthnPasskeyService.beginRegistration(
-                userId, request.getHeader("Origin"), body == null ? null : body.label());
+                userId, WebAuthnOriginResolver.ceremonyOriginHeader(request), body == null ? null : body.label());
     }
 
     @PostMapping(path = "/register/verify", produces = MediaType.APPLICATION_JSON_VALUE)
