@@ -152,11 +152,24 @@ public class OrganizationInvitationService {
         }
     }
 
+    /**
+     * Revokes every pending invitation of an organization that a platform admin has permanently blocked, and drops
+     * their delivery secrets and replay material. Acceptance is already refused for non-ACTIVE organizations; this
+     * keeps no live invitation secret behind for a tenant that can never be used again.
+     */
     @Transactional
-    public CreatedInvitation createInitialAdminInvitation(
-            UUID platformUserId, UUID organizationId, String inviteeEmail, String displayName) {
+    public int revokeAllPendingForBlockedOrganization(UUID platformUserId, UUID organizationId) {
         authorizationService.requirePlatformAdmin(platformUserId);
-        return persistInvitation(platformUserId, organizationId, inviteeEmail, displayName, OrgRole.ORG_ADMIN);
+        int revoked = 0;
+        for (OrganizationInvitation invitation : invitationRepository.listPendingByOrganization(organizationId)) {
+            if (invitationRepository.revokePending(invitation.id(), organizationId, platformUserId, Instant.now()) == 1) {
+                deliverySecretRepository.deleteByInvitationId(invitation.id());
+                replayRepository.deleteByInvitationId(invitation.id());
+                outboxRepository.cancelPendingInvitation(invitation.id(), "organization permanently blocked");
+                revoked++;
+            }
+        }
+        return revoked;
     }
 
     private CreatedInvitation persistInvitation(

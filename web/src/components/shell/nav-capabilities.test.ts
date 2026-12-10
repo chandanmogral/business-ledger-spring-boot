@@ -29,6 +29,32 @@ describe("navItemsForCapabilities", () => {
   });
 });
 
+describe("platform navigation", () => {
+  it("lists and adds organizations only with the platform capability", () => {
+    expect(navItemsForCapabilities(["nav.more"], "/platform").map((item) => item.id)).toEqual(["settings"]);
+    const items = navItemsForCapabilities(["nav.platform", "nav.more"], "/platform");
+    expect(items.map((item) => [item.id, item.label])).toEqual([
+      ["platform-organizations", "List Organizations"],
+      ["platform-new-organization", "Add Organization"],
+      ["settings", "Settings"],
+    ]);
+    expect(items.find((item) => item.id === "platform-organizations")?.active).toBe(true);
+    expect(items.find((item) => item.id === "platform-new-organization")?.active).toBe(false);
+  });
+
+  it("highlights only Add Organization on the add page", () => {
+    const items = navItemsForCapabilities(["nav.platform", "nav.more"], "/platform/new");
+    expect(items.find((item) => item.id === "platform-organizations")?.active).toBe(false);
+    expect(items.find((item) => item.id === "platform-new-organization")?.active).toBe(true);
+  });
+
+  it("keeps List Organizations highlighted on an organization edit page", () => {
+    const items = navItemsForCapabilities(["nav.platform", "nav.more"], "/platform/2f0b6a8e-6f43-4d38-9a3a-0c5d2a7c1e11");
+    expect(items.find((item) => item.id === "platform-organizations")?.active).toBe(true);
+    expect(items.find((item) => item.id === "platform-new-organization")?.active).toBe(false);
+  });
+});
+
 describe("isNavItemActive", () => {
   it("does not treat every route as the overview", () => {
     expect(isNavItemActive("/", "/")).toBe(true);

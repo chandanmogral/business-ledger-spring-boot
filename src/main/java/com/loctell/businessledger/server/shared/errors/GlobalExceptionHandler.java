@@ -54,6 +54,19 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, "Bad Request", "Request validation failed", request);
     }
 
+    @ExceptionHandler(com.loctell.businessledger.server.platform.PlatformOrganizationException.class)
+    public ResponseEntity<ApiErrorResponse> handlePlatformOrganization(
+            com.loctell.businessledger.server.platform.PlatformOrganizationException ex, HttpServletRequest request) {
+        var body = new ApiErrorResponse(
+                Instant.now(),
+                ex.status().value(),
+                ex.status().getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                ex.code());
+        return ResponseEntity.status(ex.status()).body(body);
+    }
+
     @ExceptionHandler({
         WebAuthnPasskeyService.WebAuthnException.class,
         SessionTokenService.SessionException.class,

@@ -59,6 +59,33 @@ public class AppUserRepository {
                 .update();
     }
 
+    /** Changes the sign-in email (stored lowercase) and display name. The username is never changed here. */
+    public void updateEmailAndDisplayName(UUID userId, String loginEmail, String displayName) {
+        jdbc.sql(
+                        """
+                        UPDATE app.app_user
+                        SET login_email = :email, display_name = :displayName, updated_at = NOW()
+                        WHERE id = :id
+                        """)
+                .param("email", loginEmail.trim().toLowerCase())
+                .param("displayName", displayName)
+                .param("id", userId)
+                .update();
+    }
+
+    /** Case-insensitive, matching the app_user_login_username_lower_idx unique index. */
+    public boolean isLoginUsernameTaken(String username) {
+        return jdbc.sql(
+                        """
+                        SELECT 1 FROM app.app_user
+                        WHERE login_username IS NOT NULL AND lower(login_username) = lower(:username)
+                        """)
+                .param("username", username.trim())
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
     public Optional<AppUser> findByLoginEmailNormalized(String normalizedEmail) {
         return jdbc.sql(
                         """

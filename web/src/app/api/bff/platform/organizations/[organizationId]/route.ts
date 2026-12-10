@@ -1,53 +1,102 @@
 import { NextResponse } from "next/server";
-import { resolveSessionView, verifyCsrf } from "@/lib/server/bff-session-service";
-import { findBffSessionByTokenHash } from "@/lib/server/bff-session-repository";
-import { sha256 } from "@/lib/server/crypto";
-import { assertBrowserOrigin, getSessionTokenOrNull, readJsonBody, unauthorized } from "@/lib/server/http/bff-route";
-import { springPlatformUpdateOrganization, SpringApiError } from "@/lib/server/spring-api";
+import {
+  PLATFORM_NO_STORE,
+  platformErrorResponse,
+  requirePlatformAccessToken,
+  sanitizeUpdateDetailsBody,
+} from "@/lib/server/bff-platform";
+import { readJsonBody } from "@/lib/server/http/bff-route";
+import {
+  springPlatformOrganization,
+  springPlatformUpdateOrganization,
+  springPlatformUpdateOrganizationDetails,
+} from "@/lib/server/spring-api";
 
-const NO_STORE = { "Cache-Control": "no-store" };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function PATCH(request: Request, context: { params: Promise<{ organizationId: string }> }) {
-  const origin = assertBrowserOrigin(request);
-  if (origin instanceof NextResponse) {
-    return origin;
-  }
-  const sessionToken = await getSessionTokenOrNull();
-  if (!sessionToken) {
-    return unauthorized();
-  }
-  const row = await findBffSessionByTokenHash(sha256(sessionToken));
-  if (!row || !verifyCsrf(row, request.headers.get("x-csrf-token"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
-  }
-  const resolved = await resolveSessionView(sessionToken, false);
-  if (!resolved.credentials || !resolved.view.authenticated) {
-    return unauthorized();
-  }
-  if (resolved.view.realm !== "platform") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
-  }
+type RouteContext = { params: Promise<{ organizationId: string }> };
+
+function invalid() {
+  return NextResponse.json({ error: "Validation failed", code: "VALIDATION_FAILED" }, { status: 400, headers: PLATFORM_NO_STORE });
+}
+
+async function readOrganizationId(context: RouteContext): Promise<string | null> {
   const { organizationId } = await context.params;
+  return UUID.test(organizationId) ? organizationId : null;
+}
+
+/** One organization with its primary administrator's contact details. */
+export async function GET(request: Request, context: RouteContext) {
+  const auth = await requirePlatformAccessToken(request, false);
+  if (auth instanceof Response) {
+    return auth;
+  }
+  const organizationId = await readOrganizationId(context);
+  if (!organizationId) {
+    return invalid();
+  }
+  try {
+    return NextResponse.json(await springPlatformOrganization(auth, organizationId), { headers: PLATFORM_NO_STORE });
+  } catch (error) {
+    return platformErrorResponse(error);
+  }
+}
+
+/** Edits address, billing and the administrator's contact details. Name, slug and username are rejected. */
+export async function PUT(request: Request, context: RouteContext) {
+  const auth = await requirePlatformAccessToken(request, true);
+  if (auth instanceof Response) {
+    return auth;
+  }
+  const organizationId = await readOrganizationId(context);
+  if (!organizationId) {
+    return invalid();
+  }
+  let body: Record<string, unknown> | null;
+  try {
+    body = sanitizeUpdateDetailsBody(await readJsonBody(request));
+  } catch {
+    return invalid();
+  }
+  if (!body) {
+    return invalid();
+  }
+  try {
+    const updated = await springPlatformUpdateOrganizationDetails(auth, organizationId, body);
+    return NextResponse.json(updated, { headers: PLATFORM_NO_STORE });
+  } catch (error) {
+    return platformErrorResponse(error);
+  }
+}
+
+/** Reversible suspend/reactivate only. Permanent block has its own route and cannot be undone here. */
+export async function PATCH(request: Request, context: RouteContext) {
+  const auth = await requirePlatformAccessToken(request, true);
+  if (auth instanceof Response) {
+    return auth;
+  }
+  const organizationId = await readOrganizationId(context);
+  if (!organizationId) {
+    return invalid();
+  }
   let raw: Record<string, unknown>;
   try {
     raw = (await readJsonBody(request)) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Validation failed" }, { status: 400, headers: NO_STORE });
+    return invalid();
   }
-  if (Object.keys(raw).some((key) => key !== "name" && key !== "status")) {
-    return NextResponse.json({ error: "Validation failed" }, { status: 400, headers: NO_STORE });
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    Object.keys(raw).some((key) => key !== "status") ||
+    (raw.status !== "ACTIVE" && raw.status !== "SUSPENDED")
+  ) {
+    return invalid();
   }
   try {
-    const updated = await springPlatformUpdateOrganization(resolved.credentials.accessToken, organizationId, {
-      name: raw.name,
-      status: raw.status,
-    });
-    return NextResponse.json(updated, { headers: NO_STORE });
+    const updated = await springPlatformUpdateOrganization(auth, organizationId, { status: raw.status });
+    return NextResponse.json(updated, { headers: PLATFORM_NO_STORE });
   } catch (error) {
-    const status = error instanceof SpringApiError && (error.status === 400 || error.status === 403) ? error.status : 502;
-    return NextResponse.json(
-      { error: status === 403 ? "Forbidden" : status === 400 ? "Validation failed" : "Upstream error" },
-      { status, headers: NO_STORE },
-    );
+    return platformErrorResponse(error);
   }
 }

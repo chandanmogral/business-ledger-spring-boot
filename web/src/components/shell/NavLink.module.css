@@ -39,6 +39,11 @@
   font-weight: var(--bl-font-weight-semibold);
 }
 
+/* In the side rail, action links line up with the other links; the compact bottom bar keeps them centred. */
+.linkAction:not(.linkCompact) {
+  justify-content: flex-start;
+}
+
 .linkAction .bl-material-icon {
   color: #fff;
 }

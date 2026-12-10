@@ -15,6 +15,7 @@ import com.loctell.businessledger.server.organizations.invitations.OrganizationI
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationRepository;
 import com.loctell.businessledger.server.platform.PlatformOrganizationService;
+import com.loctell.businessledger.server.platform.PlatformRegistrationFixtures;
 import com.loctell.businessledger.server.platform.persistence.PlatformAdminGrantRepository;
 import com.loctell.businessledger.server.support.PostgresIntegrationSupport;
 import org.junit.jupiter.api.Test;
@@ -127,28 +128,19 @@ class PasswordAndPlatformIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
-    void platformAdminCreatesAnOrganizationAndInvitationThatGrantsOrgAdminOnlyThere() {
+    void platformAdminCreatesAnOrganizationWhoseFirstAdminIsOrgAdminOnlyThere() {
         String run = UUID.randomUUID().toString().substring(0, 8);
         var platform = appUserRepository.insert("creator-" + run + "@loctell.invalid", "Creator", UserStatus.ACTIVE);
         platformAdminGrantRepository.grant(platform.id());
-        var created =
-                platformOrganizationService.create(
-                        platform.id(), "Customer " + run, "customer-" + run, "first-" + run + "@example.com", "First Admin");
-        assertThat(created.acceptancePath()).startsWith("/invite/accept#t=");
-        assertThat(created.acceptancePath()).doesNotContain("password");
+        var created = platformOrganizationService.create(platform.id(), PlatformRegistrationFixtures.command(run));
         assertThat(platformOrganizationService.list(platform.id()))
                 .anyMatch(row -> row.slug().equals("customer-" + run) && row.name().equals("Customer " + run));
 
-        String token = created.acceptancePath().substring(created.acceptancePath().indexOf("#t=") + 3);
-        var invitation = invitationService.requireUsableByRawToken(java.net.URLDecoder.decode(token, java.nio.charset.StandardCharsets.UTF_8));
-        invitationAcceptanceService.acceptAndIssueSession(
-                invitation,
-                new WebAuthnPasskeyService.RegistrationArtifacts(
-                        ("cred-" + run).getBytes(java.nio.charset.StandardCharsets.UTF_8), new byte[] {9}, 0, "device", null));
-        var accepted = appUserRepository.findByLoginEmailNormalized("first-" + run + "@example.com").orElseThrow();
-        var membership = membershipRepository.findActiveMembership(created.id(), accepted.id()).orElseThrow();
+        var admin = appUserRepository.findByLoginEmailNormalized("admin-" + run + "@example.com").orElseThrow();
+        assertThat(admin.id()).isEqualTo(created.firstAdmin().userId());
+        var membership = membershipRepository.findActiveMembership(created.organization().id(), admin.id()).orElseThrow();
         assertThat(membership.orgRole()).isEqualTo(OrgRole.ORG_ADMIN);
-        assertThat(membershipRepository.findActiveMembershipsForUser(accepted.id())).hasSize(1);
+        assertThat(membershipRepository.findActiveMembershipsForUser(admin.id())).hasSize(1);
     }
 
     @Test
@@ -181,7 +173,7 @@ class PasswordAndPlatformIntegrationTest extends PostgresIntegrationSupport {
                         post("/api/v1/platform/organizations")
                                 .header("Authorization", "Bearer " + tenantToken)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"name\":\"Nope\",\"slug\":\"nope-" + run + "\",\"adminEmail\":\"a@example.com\",\"adminDisplayName\":\"A\"}"))
+                                .content(PlatformRegistrationFixtures.json("nope-" + run, "tenant-cannot-create-1")))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/platform/organizations").header("Authorization", "Bearer " + platformToken))
                 .andExpect(status().isOk());

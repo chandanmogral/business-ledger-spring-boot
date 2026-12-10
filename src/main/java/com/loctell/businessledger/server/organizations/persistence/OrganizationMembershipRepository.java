@@ -53,6 +53,19 @@ public class OrganizationMembershipRepository {
                 .list();
     }
 
+    /** User ids with an ACTIVE membership row, whatever the organization's own status. */
+    public List<UUID> listActiveMemberUserIds(UUID organizationId) {
+        return jdbc.sql(
+                        """
+                        SELECT user_id FROM app.organization_membership
+                        WHERE organization_id = :organizationId AND status = 'ACTIVE'
+                        ORDER BY user_id
+                        """)
+                .param("organizationId", organizationId)
+                .query(UUID.class)
+                .list();
+    }
+
     public List<MemberSummaryRow> listActiveMemberSummaries(UUID organizationId) {
         return jdbc.sql(
                         """

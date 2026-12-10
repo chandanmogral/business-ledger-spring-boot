@@ -64,8 +64,9 @@ export default async function AuthenticatedAppLayout({
   const platformOnly = view.realm === "platform" && accessContext.organizations.length === 0;
   const initialScope = validated.ok ? validated.scope : { organizationId: null, businessIds: [] };
   const initialScopeStatus = platformOnly ? ("ok" as const) : validated.ok ? ("ok" as const) : ("forbidden" as const);
+  // Platform admins see only the organization control plane; the BFF and API still enforce the platform realm.
   const initialCapabilities = platformOnly
-    ? ["nav.more"]
+    ? ["nav.platform", "nav.more"]
     : validated.ok
       ? validated.effectiveCapabilities
       : capabilitiesWhileScopePending();

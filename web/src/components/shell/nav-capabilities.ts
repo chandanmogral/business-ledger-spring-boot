@@ -5,6 +5,27 @@ const NAV_DEFINITIONS: Array<{
   item: ShellNavItem;
 }> = [
   {
+    capability: "nav.platform",
+    item: {
+      id: "platform-organizations",
+      label: "List Organizations",
+      shortLabel: "Organizations",
+      href: "/platform",
+      group: "primary",
+    },
+  },
+  {
+    capability: "nav.platform",
+    item: {
+      id: "platform-new-organization",
+      label: "Add Organization",
+      shortLabel: "Add",
+      href: "/platform/new",
+      group: "primary",
+      emphasis: "action",
+    },
+  },
+  {
     capability: "nav.overview",
     item: { id: "overview", label: "Overview", shortLabel: "Overview", href: "/", group: "primary" },
   },
@@ -41,9 +62,16 @@ const NAV_DEFINITIONS: Array<{
   },
 ];
 
-export function isNavItemActive(href: string, pathname: string): boolean {
+export function isNavItemActive(href: string, pathname: string, exact = false): boolean {
+  if (exact) {
+    return pathname === href;
+  }
   if (href === "/") {
     return pathname === "/" || pathname === "/overview";
+  }
+  if (href === "/platform") {
+    // The list owns its edit pages (/platform/<id>); the add page has its own link.
+    return pathname === href || (pathname.startsWith("/platform/") && pathname !== "/platform/new");
   }
   if (href === "/more") {
     return pathname === "/more" || pathname === "/account" || pathname.startsWith("/account/");
@@ -58,6 +86,6 @@ export function navItemsForCapabilities(
   const set = new Set(capabilities);
   return NAV_DEFINITIONS.filter((entry) => set.has(entry.capability)).map((entry) => ({
     ...entry.item,
-    active: isNavItemActive(entry.item.href, pathname),
+    active: isNavItemActive(entry.item.href, pathname, entry.item.exact),
   }));
 }

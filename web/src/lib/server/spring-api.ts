@@ -48,7 +48,7 @@ async function springFetch<T>(
       cache: "no-store",
     });
     if (!response.ok) {
-      throw new SpringApiError(response.status);
+      throw new SpringApiError(response.status, ...(await readErrorCode(response)));
     }
     if (response.status === 204) {
       return undefined as T;
@@ -60,9 +60,32 @@ async function springFetch<T>(
 }
 
 export class SpringApiError extends Error {
-  constructor(readonly status: number) {
+  /**
+   * `code` and `detail` are set only when the API returned a stable machine-readable error code (for example
+   * SLUG_TAKEN); `detail` is then the API's own safe message. Neither ever carries request values.
+   */
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+    readonly detail?: string,
+  ) {
     super("Authentication failed");
     this.name = "SpringApiError";
+  }
+}
+
+const ERROR_CODE = /^[A-Z][A-Z_]{1,63}$/;
+
+async function readErrorCode(response: Response): Promise<[string?, string?]> {
+  try {
+    const body = (await response.json()) as { code?: unknown; message?: unknown };
+    if (typeof body?.code !== "string" || !ERROR_CODE.test(body.code)) {
+      return [];
+    }
+    const detail = typeof body.message === "string" ? body.message.slice(0, 200) : undefined;
+    return [body.code, detail];
+  } catch {
+    return [];
   }
 }
 
@@ -101,9 +124,39 @@ export function springPlatformCreateOrganization(accessToken: string, body: unkn
   });
 }
 
+export function springPlatformOrganization(accessToken: string, organizationId: string): Promise<unknown> {
+  return springFetch(`/api/v1/platform/organizations/${organizationId}`, { method: "GET", accessToken });
+}
+
+export function springPlatformUpdateOrganizationDetails(
+  accessToken: string,
+  organizationId: string,
+  body: unknown,
+): Promise<unknown> {
+  return springFetch(`/api/v1/platform/organizations/${organizationId}`, {
+    method: "PUT",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export function springPlatformUpdateOrganization(accessToken: string, organizationId: string, body: unknown): Promise<unknown> {
   return springFetch(`/api/v1/platform/organizations/${organizationId}`, {
     method: "PATCH",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function springPlatformPermanentlyBlockOrganization(
+  accessToken: string,
+  organizationId: string,
+  body: unknown,
+): Promise<unknown> {
+  return springFetch(`/api/v1/platform/organizations/${organizationId}/permanent-block`, {
+    method: "POST",
     accessToken,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
