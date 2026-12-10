@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Business Ledger API — general ledger and ledgers (Phase 4)
-  version: 0.5.0
+  version: 0.5.1
   description: |
     **Preferred financial writes:** ledger-scoped routes under `/ledgers` with integer paise.
     Organization `/journal-entries` routes are legacy decimal-major compatibility (see docs/legacy-journal-api-deprecation.md).
@@ -70,6 +70,7 @@ paths:
         manage), re-checked against current membership on every request. Concurrent requests are
         serialized on the transfer row; exactly one succeeds. Audited as LEDGER_TRANSFER_REVERSED.
         Individual reversal of a transfer-linked entry stays rejected.
+        Both reversal entries are dated today in the organization time zone (not the original entryDate).
       parameters:
         - in: path
           name: organizationId
@@ -124,6 +125,7 @@ paths:
     post:
       security: [{ bearerAuth: [] }]
       summary: Reverse posted entry (reason required; path ledgerId must match entry ledger)
+      description: The reversal entry is dated today in the organization time zone (not the original entryDate).
   /api/v1/organizations/{organizationId}/accounts:
     get:
       security: [{ bearerAuth: [] }]

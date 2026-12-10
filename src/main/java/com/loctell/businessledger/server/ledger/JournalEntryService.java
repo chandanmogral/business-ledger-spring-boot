@@ -29,18 +29,21 @@ public class JournalEntryService {
     private final JournalEntryRepository journalEntryRepository;
     private final JournalIdempotencyGuard idempotencyGuard;
     private final AuditEventRepository auditEventRepository;
+    private final com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar;
 
     public JournalEntryService(
             AuthorizationService authorizationService,
             ChartOfAccountsService chartOfAccountsService,
             JournalEntryRepository journalEntryRepository,
             JournalIdempotencyGuard idempotencyGuard,
-            AuditEventRepository auditEventRepository) {
+            AuditEventRepository auditEventRepository,
+            com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar) {
         this.authorizationService = authorizationService;
         this.chartOfAccountsService = chartOfAccountsService;
         this.journalEntryRepository = journalEntryRepository;
         this.idempotencyGuard = idempotencyGuard;
         this.auditEventRepository = auditEventRepository;
+        this.organizationCalendar = organizationCalendar;
     }
 
     public record LineInput(UUID accountId, BigDecimal debit, BigDecimal credit) {}
@@ -211,6 +214,8 @@ public class JournalEntryService {
         List<JournalEntryLine> reversalLines = buildLines(organizationId, null, swapped);
         assertBalanced(reversalLines);
         Instant postedAt = Instant.now();
+        // Reversals are dated today in the organization time zone (Phase 4 decision).
+        LocalDate reversalDate = organizationCalendar.today(organizationId);
         JournalEntry reversal;
         if (original.ledgerId() != null) {
             reversal =
@@ -219,7 +224,7 @@ public class JournalEntryService {
                             original.ledgerId(),
                             original.amountPaise(),
                             original.entryEvent(),
-                            original.entryDate(),
+                            reversalDate,
                             description.trim(),
                             blankToNull(reference),
                             reversalReason.trim(),
@@ -231,7 +236,7 @@ public class JournalEntryService {
             reversal =
                     journalEntryRepository.insertPosted(
                             organizationId,
-                            original.entryDate(),
+                            reversalDate,
                             description.trim(),
                             blankToNull(reference),
                             reversalReason.trim(),

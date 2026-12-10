@@ -54,6 +54,7 @@ public class LedgerJournalService {
     private final AuditEventRepository auditEventRepository;
     private final JournalEntryService journalEntryService;
     private final AdminWriteIdempotencyGuard adminWriteIdempotencyGuard;
+    private final com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar;
 
     public record IdempotencyWriteStatus(
             String status, String operation, UUID entryId, UUID ledgerId, UUID transferId) {
@@ -74,7 +75,8 @@ public class LedgerJournalService {
             JournalWriteIdempotencyRepository writeIdempotencyRepository,
             AuditEventRepository auditEventRepository,
             JournalEntryService journalEntryService,
-            AdminWriteIdempotencyGuard adminWriteIdempotencyGuard) {
+            AdminWriteIdempotencyGuard adminWriteIdempotencyGuard,
+            com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar) {
         this.authorizationService = authorizationService;
         this.membershipRepository = membershipRepository;
         this.ledgerRepository = ledgerRepository;
@@ -87,6 +89,7 @@ public class LedgerJournalService {
         this.auditEventRepository = auditEventRepository;
         this.journalEntryService = journalEntryService;
         this.adminWriteIdempotencyGuard = adminWriteIdempotencyGuard;
+        this.organizationCalendar = organizationCalendar;
     }
 
     public record LedgerDetail(LedgerRow ledger, long balancePaise, boolean offsetAccountsUsePrimary) {}
@@ -505,13 +508,15 @@ public class LedgerJournalService {
                 swappedLines(organizationId, journalEntryRepository.findLinesByEntryId(inbound.id()));
         Instant postedAt = Instant.now();
         String trimmedReason = reason.trim();
+        // Reversals are dated today in the organization time zone (Phase 4 decision).
+        LocalDate reversalDate = organizationCalendar.today(organizationId);
         JournalEntry outReversal =
                 journalEntryRepository.insertLedgerReversalPosted(
                         organizationId,
                         outbound.ledgerId(),
                         outbound.amountPaise(),
                         outbound.entryEvent(),
-                        outbound.entryDate(),
+                        reversalDate,
                         description.trim(),
                         blankToNull(reference),
                         trimmedReason,
@@ -525,7 +530,7 @@ public class LedgerJournalService {
                         inbound.ledgerId(),
                         inbound.amountPaise(),
                         inbound.entryEvent(),
-                        inbound.entryDate(),
+                        reversalDate,
                         description.trim(),
                         blankToNull(reference),
                         trimmedReason,

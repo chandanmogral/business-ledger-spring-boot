@@ -340,6 +340,46 @@ class TransferReversalIntegrationTest extends PostgresIntegrationSupport {
                 .andExpect(status().isForbidden());
     }
 
+    /** Phase 4 decision: reversal entries use today's date in the organization time zone. */
+    @Test
+    void reversalEntriesAreDatedTodayInTheOrganizationTimeZone() {
+        // UTC+14, so "today" here differs from UTC for most of the day.
+        organizationRepository.updateTimezone(orgId, "Pacific/Kiritimati");
+        java.time.ZoneId zone = java.time.ZoneId.of("Pacific/Kiritimati");
+        TransferDetail transfer = transfer(3_000L);
+        assertThat(transfer.outbound().entry().entryDate()).isEqualTo(LocalDate.of(2025, 3, 5));
+
+        LocalDate before = LocalDate.now(zone);
+        var result = reverse(manager, transfer.transfer().id(), "Wrong date", key());
+        LocalDate after = LocalDate.now(zone);
+
+        for (var side : List.of(result.outboundReversal().entry(), result.inboundReversal().entry())) {
+            assertThat(side.entryDate()).isBetween(before, after);
+            assertThat(side.entryDate()).isNotEqualTo(LocalDate.of(2025, 3, 5));
+        }
+        // The originals keep their own date.
+        assertThat(transfer.inbound().entry().entryDate()).isEqualTo(LocalDate.of(2025, 3, 5));
+    }
+
+    @Test
+    void singleEntryReversalIsDatedTodayInTheOrganizationTimeZone() {
+        organizationRepository.updateTimezone(orgId, "Pacific/Kiritimati");
+        java.time.ZoneId zone = java.time.ZoneId.of("Pacific/Kiritimati");
+        var invoice =
+                ledgerJournalService.postEvent(
+                        admin, orgId, sourceLedger, EntryEventType.INVOICE, 4_000L, LocalDate.of(2025, 2, 10),
+                        "Old invoice", null, key());
+
+        LocalDate before = LocalDate.now(zone);
+        var reversal =
+                ledgerJournalService.reverseLedgerEntry(
+                        manager, orgId, sourceLedger, invoice.entry().id(), "Reverse invoice", null, "Duplicate", key());
+        LocalDate after = LocalDate.now(zone);
+
+        assertThat(reversal.entry().entryDate()).isBetween(before, after);
+        assertThat(reversal.entry().reversesEntryId()).isEqualTo(invoice.entry().id());
+    }
+
     private LedgerJournalService.TransferReversalDetail reverse(UUID caller, UUID transferId, String reason, String key) {
         return ledgerJournalService.reverseTransfer(caller, orgId, transferId, "Reverse transfer", null, reason, key);
     }

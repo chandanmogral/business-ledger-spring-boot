@@ -201,8 +201,12 @@ Map.of(
                         admin, orgId, ledgerId, EntryEventType.INVOICE, 30_000L, d, "A", null, "act-" + UUID.randomUUID());
         ledgerJournalService.reverseLedgerEntry(
                 admin, orgId, ledgerId, posted.entry().id(), "Rev", null, "Fix", "act-rev-" + UUID.randomUUID());
+        // Phase 4: the reversal is dated today in the organization time zone, not on the original date.
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        var originalDay = reportService.ledgerActivity(admin, orgId, ledgerId, d, d, null);
+        assertThat(originalDay.entryCount()).isEqualTo(1);
         var activity =
-                reportService.ledgerActivity(admin, orgId, ledgerId, d, d, null);
+                reportService.ledgerActivity(admin, orgId, ledgerId, d, today.plusDays(1), null);
         assertThat(activity.entryCount()).isEqualTo(2);
         assertThat(activity.netPrimaryPaiseMovement()).isZero();
         assertThat(ledgerJournalService.getLedger(admin, orgId, ledgerId).balancePaise()).isZero();
