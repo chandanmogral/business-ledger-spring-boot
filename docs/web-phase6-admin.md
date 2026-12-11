@@ -49,18 +49,16 @@ Same-origin routes under `/api/bff/admin/*` require an active session. Writes re
 
 ## Web UI
 
-`/admin` (`AdminWorkspace`) tabs:
+`/admin` (`AdminWorkspace`) has two tabs:
 
-- Businesses — list, create (org admin), rename, archive confirmation.
-- Team access — role per person and business; assign one member to one or more businesses; change role; revoke with confirmation.
-- Invitations — organization MEMBER or ORG_ADMIN invite, delivery status, revoke, one-time link held only in component state.
-- Accounts — organization admin lists active GL accounts and creates a code, name, type, normal balance, and optional parent. Create the chart before a business ledger. A successful create refreshes the list and the Ledger setup selectors.
-- Ledger setup — business, display name, direction, bank GL account, and role-account mappings. The bank selector maps an existing GL account as the organization bank account.
-- Users — organization admin provisions a password user (name, contact, address, username, initial password, businesses, ledgers, and `LEDGER_VIEWER` or `LEDGER_LOGGER`). Business admin sees the filtered list and no create form. Passwords are not stored in `sessionStorage`.
+- **Users** (default) — a searchable, filterable, paginated table (name and email, username, organization role, access per business). **Add user** (org admin) opens a side panel: profile, sign-in (username and initial password), and access. Clicking a row opens the same panel to edit access: per business, switch it on or off, pick Viewer, Logger or Business admin (org admin only), and give **All ledgers** or chosen ledgers. Save sends only the changes (assign, change role, revoke, or `PUT .../users/{userId}/assignments/{businessId}/ledgers`). Organization admins are listed with access to every business and are not edited here. A business admin sees users of the businesses they manage, cannot create users, and cannot change another business admin. Passwords are not stored in `sessionStorage`.
+- **Businesses & ledgers** — add a business (org admin), one card per business with inline rename, archive (org admin), its ledgers, and **Add ledger** (name plus "Customers owe us" or "We owe suppliers"). Archived businesses are listed collapsed at the bottom.
 
-Setup order for a new organization: create GL accounts, then create a business, then create a ledger that references those accounts. The server does not seed a shared chart.
+There is no Accounts, Team access, or Invitations tab. Ledger create from the UI sends no `roleAccounts`; the server maps the ledger to built-in accounts (`SYS-RECEIVABLE`, `SYS-PAYABLE`, `SYS-SALES`, `SYS-SALES-RETURNS`, `SYS-PURCHASES`, `SYS-PURCHASE-RETURNS`, `SYS-OPENING`, `SYS-CLEARING`), creating each on first use. An explicit `roleAccounts` map is still accepted. The invitation API remains on the server but the web app no longer exposes it.
 
-After mutations the page reloads admin data and refreshes the shell so revoked businesses disappear from access context.
+User provisioning accepts an empty or missing `ledgerIds` for a business, meaning every ledger in it (ALL scope), and accepts `BUSINESS_ADMIN` (which always has ALL scope). The ledger-access `PUT` accepts `{ "allLedgers": true }` to widen a SELECTED assignment back to ALL, with the same authority rules as narrowing.
+
+After mutations the page reloads admin data; business create, rename, and archive also refresh the shell so access context stays current.
 
 ## Tests
 

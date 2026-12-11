@@ -45,6 +45,38 @@ public class GlAccountRepository {
                 .single();
     }
 
+    /**
+     * Returns the account with this code, creating it when missing. Concurrent callers converge on the same
+     * row through the (organization_id, code) unique constraint.
+     */
+    public GlAccount findOrInsertByCode(
+            UUID organizationId, String code, String name, GlAccountType type, NormalBalance normalBalance) {
+        jdbc.sql(
+                        """
+                        INSERT INTO app.gl_account
+                        (organization_id, code, name, account_type, normal_balance, parent_account_id, status)
+                        VALUES (:orgId, :code, :name, :type, :normalBalance, NULL, 'ACTIVE')
+                        ON CONFLICT (organization_id, code) DO NOTHING
+                        """)
+                .param("orgId", organizationId)
+                .param("code", code)
+                .param("name", name)
+                .param("type", type.name())
+                .param("normalBalance", normalBalance.name())
+                .update();
+        return jdbc.sql(
+                        """
+                        SELECT id, organization_id, code, name, account_type, normal_balance,
+                               parent_account_id, status, created_at, updated_at
+                        FROM app.gl_account
+                        WHERE organization_id = :orgId AND code = :code
+                        """)
+                .param("orgId", organizationId)
+                .param("code", code)
+                .query(this::mapRow)
+                .single();
+    }
+
     public Optional<GlAccount> findByOrganizationAndId(UUID organizationId, UUID accountId) {
         return jdbc.sql(
                         """

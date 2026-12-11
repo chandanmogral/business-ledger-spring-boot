@@ -35,7 +35,7 @@ class MemoryStorage implements Storage {
   }
 }
 
-const OPERATIONS: AdminCreateOperation[] = ["CREATE_BUSINESS", "CREATE_LEDGER", "CREATE_INVITATION"];
+const OPERATIONS: AdminCreateOperation[] = ["CREATE_BUSINESS", "CREATE_LEDGER"];
 
 describe("admin create attempt persistence", () => {
   it("keeps the same key and body for each create after a reload in the same session", () => {
@@ -47,11 +47,6 @@ describe("admin create attempt persistence", () => {
         displayName: "Main",
         direction: "RECEIVABLE",
         roleAccounts: { PRIMARY: "ar" },
-      },
-      CREATE_INVITATION: {
-        inviteeEmail: "a@example.com",
-        inviteeDisplayName: "A",
-        proposedRole: "MEMBER",
       },
     };
     for (const operation of OPERATIONS) {
@@ -85,7 +80,7 @@ describe("admin create attempt persistence", () => {
     const storage = new MemoryStorage();
     expect(() =>
       beginPendingAdminCreate(storage, "sess-1", {
-        operation: "CREATE_INVITATION",
+        operation: "CREATE_BUSINESS",
         organizationId: "org-1",
         idempotencyKey: "invite-key-12345678",
         body: { invitationToken: "secret-token" },

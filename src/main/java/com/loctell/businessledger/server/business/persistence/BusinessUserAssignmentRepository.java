@@ -207,6 +207,35 @@ public class BusinessUserAssignmentRepository {
         }
     }
 
+    /** Switches an active assignment to every ledger of the business and drops its selected-ledger rows. */
+    public void grantAllLedgers(UUID organizationId, UUID businessId, UUID userId) {
+        jdbc.sql(
+                        """
+                        UPDATE app.business_user_assignment
+                        SET ledger_scope = 'ALL'
+                        WHERE organization_id = :organizationId
+                          AND business_id = :businessId
+                          AND user_id = :userId
+                          AND status = 'ACTIVE'
+                          AND revoked_at IS NULL
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .update();
+        jdbc.sql(
+                        """
+                        DELETE FROM app.business_assignment_ledger
+                        WHERE organization_id = :organizationId
+                          AND business_id = :businessId
+                          AND user_id = :userId
+                        """)
+                .param("organizationId", organizationId)
+                .param("businessId", businessId)
+                .param("userId", userId)
+                .update();
+    }
+
     public record AssignmentRow(UUID businessId, BusinessRole businessRole, String ledgerScope) {}
 
     public record ScopedAssignment(BusinessRole businessRole, String ledgerScope) {}

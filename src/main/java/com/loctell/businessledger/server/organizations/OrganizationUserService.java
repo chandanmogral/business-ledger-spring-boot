@@ -154,6 +154,11 @@ public class OrganizationUserService {
             passwordCredentialRepository.upsert(userId, passwordHasher.hash(command.password()), true);
             membershipRepository.insert(organizationId, userId, OrgRole.MEMBER, MembershipStatus.ACTIVE);
             for (ResolvedAssignment assignment : assignments) {
+                if (assignment.ledgerIds().isEmpty()) {
+                    assignmentRepository.assignActive(
+                            organizationId, assignment.businessId(), userId, assignment.role());
+                    continue;
+                }
                 assignmentRepository.assignSelected(
                         organizationId,
                         assignment.businessId(),
@@ -181,6 +186,52 @@ public class OrganizationUserService {
                 idempotencyGuard.registerOrReplay(
                         organizationId, idempotencyKey, AdminWriteOperation.PROVISION_USER, digest, userId);
         return loadProvisioned(organizationId, resultId);
+    }
+
+    /**
+     * Gives a member every ledger of one business (ALL scope), including ledgers created later. Same
+     * authority rules as {@link #replaceLedgerAccess}: a business admin may not edit another business admin.
+     */
+    @Transactional
+    public DirectoryAssignment grantAllLedgers(
+            UUID callerId, UUID organizationId, UUID userId, UUID businessId, String idempotencyKey) {
+        authorizationService.requireManageBusinessAssignments(callerId, organizationId, businessId);
+        var business =
+                businessRepository
+                        .findByOrganizationAndId(organizationId, businessId)
+                        .filter(row -> row.status() == com.loctell.businessledger.server.business.domain.BusinessStatus.ACTIVE)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        membershipRepository
+                .findActiveMembership(organizationId, userId)
+                .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        byte[] digest = AdminRequestCanonicalizer.ledgerAccessDigest(organizationId, userId, businessId, List.of());
+        var replay =
+                idempotencyGuard.matchingResult(
+                        organizationId, idempotencyKey, AdminWriteOperation.REPLACE_LEDGER_ACCESS, digest);
+        if (replay.isPresent()) {
+            return loadDirectoryAssignment(organizationId, userId, business.id(), business.name());
+        }
+        var scoped =
+                assignmentRepository
+                        .lockActiveScoped(organizationId, userId, businessId)
+                        .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
+        if (scoped.businessRole() == BusinessRole.BUSINESS_ADMIN
+                && !authorizationService.isOrganizationAdmin(callerId, organizationId)) {
+            throw AuthorizationService.AuthorizationException.forbidden();
+        }
+        if ("SELECTED".equals(scoped.ledgerScope())) {
+            assignmentRepository.grantAllLedgers(organizationId, businessId, userId);
+            auditEventRepository.record(
+                    callerId,
+                    organizationId,
+                    "LEDGER_ACCESS_REPLACED",
+                    "business_user_assignment",
+                    businessId + ":" + userId,
+                    "scope=SELECTED->ALL");
+        }
+        idempotencyGuard.registerOrReplay(
+                organizationId, idempotencyKey, AdminWriteOperation.REPLACE_LEDGER_ACCESS, digest, userId);
+        return loadDirectoryAssignment(organizationId, userId, business.id(), business.name());
     }
 
     /**
@@ -315,17 +366,20 @@ public class OrganizationUserService {
             } catch (RuntimeException ex) {
                 throw LedgerValidationException.badRequest("Request validation failed");
             }
-            if (role != BusinessRole.LEDGER_VIEWER && role != BusinessRole.LEDGER_LOGGER) {
-                throw LedgerValidationException.badRequest("Request validation failed");
-            }
             businessRepository
                     .findByOrganizationAndId(organizationId, command.businessId())
                     .filter(row -> row.status() == com.loctell.businessledger.server.business.domain.BusinessStatus.ACTIVE)
                     .orElseThrow(AuthorizationService.AuthorizationException::forbidden);
-            if (command.ledgerIds() == null || command.ledgerIds().isEmpty()) {
+            // No ledgers listed means every ledger in the business (ALL scope), including ledgers added later.
+            // Business admins always manage the whole business.
+            List<UUID> requestedLedgers = command.ledgerIds() == null ? List.of() : command.ledgerIds();
+            if (requestedLedgers.stream().anyMatch(java.util.Objects::isNull) || requestedLedgers.size() > 500) {
                 throw LedgerValidationException.badRequest("Request validation failed");
             }
-            List<UUID> ledgers = command.ledgerIds().stream().distinct().toList();
+            if (role == BusinessRole.BUSINESS_ADMIN && !requestedLedgers.isEmpty()) {
+                throw LedgerValidationException.badRequest("Request validation failed");
+            }
+            List<UUID> ledgers = requestedLedgers.stream().distinct().toList();
             for (UUID ledgerId : ledgers) {
                 var ledger =
                         ledgerRepository

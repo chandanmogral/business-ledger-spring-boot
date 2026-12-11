@@ -61,6 +61,7 @@ class LedgerAccessReplacementIntegrationTest extends PostgresIntegrationSupport 
     @Autowired BusinessAssignmentService businessAssignmentService;
     @Autowired LedgerJournalService ledgerJournalService;
     @Autowired ChartOfAccountsService chartOfAccountsService;
+    @Autowired com.loctell.businessledger.server.ledgers.persistence.LedgerAccountRoleRepository ledgerAccountRoleRepository;
     @Autowired JwtTokenService jwtTokenService;
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
@@ -264,6 +265,118 @@ class LedgerAccessReplacementIntegrationTest extends PostgresIntegrationSupport 
         mockMvc.perform(put(path).header("Authorization", "Bearer " + memberToken).header("Idempotency-Key", key())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void grantAllLedgersWidensSelectedAccessAndIsAudited() {
+        assertThatThrownBy(() -> authorizationService.requireLedgerRead(member, org, shopOtherLedger))
+                .isInstanceOf(AuthorizationService.AuthorizationException.class);
+        String key = key();
+        var result = organizationUserService.grantAllLedgers(orgAdmin, org, member, shop, key);
+        assertThat(result.ledgerScope()).isEqualTo("ALL");
+        assertThat(result.ledgerIds()).isEmpty();
+        authorizationService.requireLedgerPost(member, org, shopOtherLedger);
+        assertThat(assignmentRepository.listSelectedLedgers(org, member, shop)).isEmpty();
+        assertThat(audits("LEDGER_ACCESS_REPLACED")).isEqualTo(1);
+        assertThat(organizationUserService.grantAllLedgers(orgAdmin, org, member, shop, key)).isEqualTo(result);
+        organizationUserService.grantAllLedgers(orgAdmin, org, member, shop, key());
+        assertThat(audits("LEDGER_ACCESS_REPLACED")).as("already ALL is not audited again").isEqualTo(1);
+        // Other businesses keep their selected ledgers.
+        assertThat(assignmentRepository.listSelectedLedgers(org, member, warehouse)).containsExactly(warehouseLedger);
+    }
+
+    @Test
+    void grantAllLedgersFollowsTheSameAuthorityRules() {
+        organizationUserService.grantAllLedgers(businessAdmin, org, member, shop, key());
+        assertThatThrownBy(() -> organizationUserService.grantAllLedgers(businessAdmin, org, member, warehouse, key()))
+                .isInstanceOf(AuthorizationService.AuthorizationException.class);
+        assertThatThrownBy(() -> organizationUserService.grantAllLedgers(member, org, member, warehouse, key()))
+                .isInstanceOf(AuthorizationService.AuthorizationException.class);
+    }
+
+    @Test
+    void httpPutAcceptsAllLedgersButNotWithAList() throws Exception {
+        String token = jwtTokenService.issueAccessToken(orgAdmin).token();
+        String path = "/api/v1/organizations/" + org + "/users/" + member + "/assignments/" + shop + "/ledgers";
+        mockMvc.perform(put(path).header("Authorization", "Bearer " + token).header("Idempotency-Key", key())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allLedgers\":true,\"ledgerIds\":[\"" + shopLedger + "\"]}"))
+                .andExpect(status().isBadRequest());
+        String json =
+                mockMvc.perform(put(path).header("Authorization", "Bearer " + token).header("Idempotency-Key", key())
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"allLedgers\":true}"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertThat(objectMapper.readTree(json).get("ledgerScope").asText()).isEqualTo("ALL");
+    }
+
+    @Test
+    void provisioningWithoutLedgersGivesAllLedgersAndAllowsBusinessAdmins() {
+        var created =
+                organizationUserService.provision(
+                        orgAdmin,
+                        org,
+                        provision("all" + run, List.of(
+                                new OrganizationUserService.AssignmentCommand(shop, "LEDGER_VIEWER", List.of()),
+                                new OrganizationUserService.AssignmentCommand(warehouse, "BUSINESS_ADMIN", null))),
+                        key());
+        var shopScope = assignmentRepository.findActiveScoped(org, created.userId(), shop).orElseThrow();
+        assertThat(shopScope.ledgerScope()).isEqualTo("ALL");
+        authorizationService.requireLedgerRead(created.userId(), org, shopOtherLedger);
+        var warehouseScope = assignmentRepository.findActiveScoped(org, created.userId(), warehouse).orElseThrow();
+        assertThat(warehouseScope.businessRole()).isEqualTo(BusinessRole.BUSINESS_ADMIN);
+        assertThat(warehouseScope.ledgerScope()).isEqualTo("ALL");
+        assertThatThrownBy(() -> organizationUserService.provision(
+                        orgAdmin,
+                        org,
+                        provision("bad" + run, List.of(
+                                new OrganizationUserService.AssignmentCommand(shop, "BUSINESS_ADMIN", List.of(shopLedger)))),
+                        key()))
+                .isInstanceOf(LedgerValidationException.class);
+    }
+
+    @Test
+    void ledgerWithoutAccountMappingUsesSeparateBuiltInAccounts() {
+        UUID first = ledgerJournalService
+                .createLedger(orgAdmin, org, shop, "Auto AR " + run, null, LedgerDirection.RECEIVABLE, null, key())
+                .id();
+        UUID second = ledgerJournalService
+                .createLedger(orgAdmin, org, shop, "Auto AR 2 " + run, null, LedgerDirection.RECEIVABLE, Map.of(), key())
+                .id();
+        UUID payable = ledgerJournalService
+                .createLedger(orgAdmin, org, warehouse, "Auto AP " + run, null, LedgerDirection.PAYABLE, null, key())
+                .id();
+        var receivableRoles = ledgerAccountRoleRepository.loadRoles(org, first);
+        assertThat(receivableRoles.keySet())
+                .contains(LedgerAccountRole.PRIMARY, LedgerAccountRole.SALES, LedgerAccountRole.RETURNS,
+                        LedgerAccountRole.OPENING_BALANCE, LedgerAccountRole.CLEARING);
+        assertThat(receivableRoles.values().stream().distinct().count()).isEqualTo(receivableRoles.size());
+        assertThat(ledgerAccountRoleRepository.loadRoles(org, second)).isEqualTo(receivableRoles);
+        var payableRoles = ledgerAccountRoleRepository.loadRoles(org, payable);
+        assertThat(payableRoles).containsKeys(LedgerAccountRole.PRIMARY, LedgerAccountRole.EXPENSE);
+        assertThat(payableRoles.get(LedgerAccountRole.PRIMARY)).isNotEqualTo(receivableRoles.get(LedgerAccountRole.PRIMARY));
+        assertThat(payableRoles.get(LedgerAccountRole.OPENING_BALANCE))
+                .isEqualTo(receivableRoles.get(LedgerAccountRole.OPENING_BALANCE));
+    }
+
+    private OrganizationUserService.ProvisionCommand provision(
+            String username, List<OrganizationUserService.AssignmentCommand> assignments) {
+        return new OrganizationUserService.ProvisionCommand(
+                "Pat",
+                "Lee",
+                "9876543210",
+                null,
+                username + "@example.com",
+                "1 Market",
+                null,
+                "Bengaluru",
+                "KA",
+                "560001",
+                username,
+                "initial-password-" + run,
+                assignments);
     }
 
     private OrganizationUserService.DirectoryAssignment replace(

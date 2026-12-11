@@ -22,8 +22,8 @@ const valid = {
   password: "initial-password-1",
   confirmPassword: "initial-password-1",
   assignments: [
-    { businessId: "11111111-1111-4111-8111-111111111111", role: "LEDGER_LOGGER" as const, ledgerIds: ["22222222-2222-4222-8222-222222222222"] },
-    { businessId: "33333333-3333-4333-8333-333333333333", role: "LEDGER_VIEWER" as const, ledgerIds: ["44444444-4444-4444-8444-444444444444"] },
+    { businessId: "11111111-1111-4111-8111-111111111111", role: "LEDGER_LOGGER" as const, allLedgers: false, ledgerIds: ["22222222-2222-4222-8222-222222222222"] },
+    { businessId: "33333333-3333-4333-8333-333333333333", role: "LEDGER_VIEWER" as const, allLedgers: false, ledgerIds: ["44444444-4444-4444-8444-444444444444"] },
   ],
 };
 
@@ -68,5 +68,23 @@ describe("provision user form", () => {
     expect(parseProvisionUser({ ...valid, confirmPassword: "other-password-1" }).ok).toBe(false);
     expect(parseProvisionUser({ ...valid, assignments: [{ ...valid.assignments[0], ledgerIds: [] }] }).ok).toBe(false);
     expect(parseProvisionUser({ ...valid, assignments: [] }).ok).toBe(false);
+  });
+});
+
+describe("provision user access choices", () => {
+  it("sends no ledger list for All ledgers and for business admins", () => {
+    const parsed = parseProvisionUser({
+      ...valid,
+      assignments: [
+        { businessId: valid.assignments[0].businessId, role: "LEDGER_VIEWER", allLedgers: true, ledgerIds: ["ignored"] },
+        { businessId: valid.assignments[1].businessId, role: "BUSINESS_ADMIN", allLedgers: false, ledgerIds: ["ignored"] },
+      ],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.body.assignments).toEqual([
+      { businessId: valid.assignments[0].businessId, role: "LEDGER_VIEWER", ledgerIds: [] },
+      { businessId: valid.assignments[1].businessId, role: "BUSINESS_ADMIN", ledgerIds: [] },
+    ]);
   });
 });

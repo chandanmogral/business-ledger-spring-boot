@@ -17,17 +17,11 @@ import { assertBrowserOrigin, getSessionTokenOrNull, unauthorized } from "./http
 export type BffAdminAuth = BffFinancialAuth & { effectiveCapabilities: string[] };
 
 export function hasAdminWorkspaceAccess(capabilities: string[]): boolean {
-  return capabilities.some(
-    (cap) => cap === "admin.organization" || cap === "admin.business" || cap === "admin.invitations",
-  );
+  return capabilities.some((cap) => cap === "admin.organization" || cap === "admin.business");
 }
 
 export function hasOrgAdminCapabilities(capabilities: string[]): boolean {
   return capabilities.includes("admin.organization");
-}
-
-export function hasInvitationAdminCapabilities(capabilities: string[]): boolean {
-  return capabilities.includes("admin.invitations");
 }
 
 export function businessInCallerScope(auth: BffAdminAuth, businessId: string): boolean {
@@ -96,7 +90,7 @@ export async function springAdminGet<T>(accessToken: string, path: string): Prom
 
 export async function springAdminJson(
   accessToken: string,
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "PUT",
   path: string,
   body: unknown,
   idempotencyKey?: string,

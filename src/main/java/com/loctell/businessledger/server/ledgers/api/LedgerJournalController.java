@@ -18,7 +18,6 @@ import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -237,7 +236,8 @@ public class LedgerJournalController {
             @NotBlank String displayName,
             String businessLabel,
             @NotNull LedgerDirection direction,
-            @NotEmpty Map<String, @NotNull UUID> roleAccounts) {}
+            /** Optional: when omitted the server maps the ledger to built-in accounts. */
+            Map<String, @NotNull UUID> roleAccounts) {}
 
     public record PostLedgerEventRequest(
             @NotNull EntryEventType eventType,

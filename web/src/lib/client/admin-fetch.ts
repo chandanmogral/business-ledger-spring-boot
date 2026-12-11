@@ -26,7 +26,7 @@ export async function fetchAdminJson<T>(
 export async function adminWriteJson<T>(
   path: string,
   scope: ScopeSelection,
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "PUT",
   body: unknown,
   options?: { idempotencyKey?: string },
 ): Promise<{ ok: true; data: T } | { ok: false; status: number }> {

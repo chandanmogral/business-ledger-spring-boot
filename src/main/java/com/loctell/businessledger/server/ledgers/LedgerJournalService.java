@@ -10,6 +10,7 @@ import com.loctell.businessledger.server.ledger.JournalEntryService.EntryWithLin
 import com.loctell.businessledger.server.ledger.LedgerValidationException;
 import com.loctell.businessledger.server.ledger.MoneyPaise;
 import com.loctell.businessledger.server.ledger.ChartOfAccountsService;
+import com.loctell.businessledger.server.ledger.domain.GlAccountType;
 import com.loctell.businessledger.server.ledger.domain.JournalEntry;
 import com.loctell.businessledger.server.ledger.domain.JournalEntryLine;
 import com.loctell.businessledger.server.ledger.domain.JournalEntryStatus;
@@ -720,7 +721,10 @@ public class LedgerJournalService {
 
     private void applyRoleMappings(
             UUID organizationId, UUID ledgerId, LedgerDirection direction, Map<String, UUID> roleAccounts) {
-        Map<String, UUID> incoming = roleAccounts == null ? Map.of() : roleAccounts;
+        Map<String, UUID> incoming =
+                roleAccounts == null || roleAccounts.isEmpty()
+                        ? defaultRoleAccounts(organizationId, direction)
+                        : roleAccounts;
         Map<LedgerAccountRole, UUID> resolved = new HashMap<>();
         for (LedgerAccountRole role : LedgerAccountRole.values()) {
             if (incoming.containsKey(role.name())) {
@@ -741,6 +745,46 @@ public class LedgerJournalService {
         } else {
             requireRole(resolved, LedgerAccountRole.EXPENSE, LedgerAccountRole.OPENING_BALANCE, LedgerAccountRole.CLEARING);
         }
+    }
+
+    /**
+     * Built-in accounts used when a ledger is created without an explicit mapping. Each role gets its own
+     * account so journal lines stay meaningful; balances themselves are computed from ledger entries.
+     */
+    private Map<String, UUID> defaultRoleAccounts(UUID organizationId, LedgerDirection direction) {
+        Map<String, UUID> roles = new HashMap<>();
+        roles.put(
+                LedgerAccountRole.OPENING_BALANCE.name(),
+                systemAccount(organizationId, "SYS-OPENING", "Opening balances", GlAccountType.EQUITY));
+        roles.put(
+                LedgerAccountRole.CLEARING.name(),
+                systemAccount(organizationId, "SYS-CLEARING", "Cash and bank clearing", GlAccountType.ASSET));
+        if (direction == LedgerDirection.RECEIVABLE) {
+            roles.put(
+                    LedgerAccountRole.PRIMARY.name(),
+                    systemAccount(organizationId, "SYS-RECEIVABLE", "Customer receivables", GlAccountType.ASSET));
+            roles.put(
+                    LedgerAccountRole.SALES.name(),
+                    systemAccount(organizationId, "SYS-SALES", "Sales", GlAccountType.REVENUE));
+            roles.put(
+                    LedgerAccountRole.RETURNS.name(),
+                    systemAccount(organizationId, "SYS-SALES-RETURNS", "Sales returns", GlAccountType.REVENUE));
+        } else {
+            roles.put(
+                    LedgerAccountRole.PRIMARY.name(),
+                    systemAccount(organizationId, "SYS-PAYABLE", "Supplier payables", GlAccountType.LIABILITY));
+            roles.put(
+                    LedgerAccountRole.EXPENSE.name(),
+                    systemAccount(organizationId, "SYS-PURCHASES", "Purchases and expenses", GlAccountType.EXPENSE));
+            roles.put(
+                    LedgerAccountRole.RETURNS.name(),
+                    systemAccount(organizationId, "SYS-PURCHASE-RETURNS", "Purchase returns", GlAccountType.EXPENSE));
+        }
+        return roles;
+    }
+
+    private UUID systemAccount(UUID organizationId, String code, String name, GlAccountType type) {
+        return chartOfAccountsService.ensureSystemAccount(organizationId, code, name, type).id();
     }
 
     private static void requireRole(Map<LedgerAccountRole, UUID> roles, LedgerAccountRole... required) {

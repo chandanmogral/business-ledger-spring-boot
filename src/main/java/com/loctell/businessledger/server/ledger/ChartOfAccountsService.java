@@ -97,6 +97,19 @@ public class ChartOfAccountsService {
         return updated;
     }
 
+    /**
+     * Returns the organization's built-in account with this code, creating it on first use. Built-in accounts
+     * back ledgers created without an explicit account mapping, so admins never have to manage accounts.
+     */
+    public GlAccount ensureSystemAccount(UUID organizationId, String code, String name, GlAccountType accountType) {
+        NormalBalance normalBalance = accountType.defaultNormalBalance();
+        GlAccount account = accountRepository.findOrInsertByCode(organizationId, code, name, accountType, normalBalance);
+        if (account.status() != GlAccountStatus.ACTIVE || account.accountType() != accountType) {
+            throw LedgerValidationException.badRequest("Built-in account " + code + " is not usable");
+        }
+        return account;
+    }
+
     public GlAccount requireActiveAccount(UUID organizationId, UUID accountId) {
         GlAccount account = getAccountInternal(organizationId, accountId);
         if (account.status() != GlAccountStatus.ACTIVE) {

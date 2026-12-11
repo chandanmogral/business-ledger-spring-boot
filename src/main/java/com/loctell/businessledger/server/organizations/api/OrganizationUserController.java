@@ -74,6 +74,18 @@ public class OrganizationUserController {
             @PathVariable UUID businessId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody ReplaceLedgerAccessRequest body) {
+        if (Boolean.TRUE.equals(body.allLedgers())) {
+            if (body.ledgerIds() != null && !body.ledgerIds().isEmpty()) {
+                throw com.loctell.businessledger.server.ledger.LedgerValidationException.badRequest(
+                        "Request validation failed");
+            }
+            return organizationUserService.grantAllLedgers(
+                    currentUserProvider.requireUserId(),
+                    organizationId,
+                    userId,
+                    businessId,
+                    BusinessController.requireIdempotencyKey(idempotencyKey));
+        }
         return organizationUserService.replaceLedgerAccess(
                 currentUserProvider.requireUserId(),
                 organizationId,
@@ -83,7 +95,8 @@ public class OrganizationUserController {
                 BusinessController.requireIdempotencyKey(idempotencyKey));
     }
 
-    public record ReplaceLedgerAccessRequest(@NotEmpty List<@NotNull UUID> ledgerIds) {}
+    /** Either {@code allLedgers: true} (every ledger of the business) or a non-empty exact {@code ledgerIds} set. */
+    public record ReplaceLedgerAccessRequest(Boolean allLedgers, List<@NotNull UUID> ledgerIds) {}
 
     public record ProvisionUserRequest(
             @NotBlank String firstName,
@@ -101,5 +114,5 @@ public class OrganizationUserController {
             @NotEmpty List<@Valid AssignmentRequest> assignments) {}
 
     public record AssignmentRequest(
-            @NotNull UUID businessId, @NotBlank String role, @NotEmpty List<UUID> ledgerIds) {}
+            @NotNull UUID businessId, @NotBlank String role, List<UUID> ledgerIds) {}
 }

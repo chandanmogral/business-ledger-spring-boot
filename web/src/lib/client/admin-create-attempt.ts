@@ -1,4 +1,4 @@
-export type AdminCreateOperation = "CREATE_BUSINESS" | "CREATE_LEDGER" | "CREATE_INVITATION";
+export type AdminCreateOperation = "CREATE_BUSINESS" | "CREATE_LEDGER";
 
 export type PendingAdminCreate = {
   operation: AdminCreateOperation;

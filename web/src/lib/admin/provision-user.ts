@@ -1,6 +1,24 @@
+export type BusinessAccessRole = "LEDGER_VIEWER" | "LEDGER_LOGGER" | "BUSINESS_ADMIN";
+
+export const BUSINESS_ACCESS_ROLES: ReadonlyArray<{ value: BusinessAccessRole; label: string; hint: string }> = [
+  { value: "LEDGER_VIEWER", label: "Viewer", hint: "Can view ledgers and reports" },
+  { value: "LEDGER_LOGGER", label: "Logger", hint: "Can add entries" },
+  { value: "BUSINESS_ADMIN", label: "Business admin", hint: "Manages the business, its ledgers and people" },
+];
+
+export function businessRoleLabel(role: string): string {
+  return BUSINESS_ACCESS_ROLES.find((choice) => choice.value === role)?.label ?? role;
+}
+
+export function isBusinessAccessRole(value: string): value is BusinessAccessRole {
+  return BUSINESS_ACCESS_ROLES.some((choice) => choice.value === value);
+}
+
+/** One business in a user's access. allLedgers covers every ledger, including ones added later. */
 export type ProvisionAssignment = {
   businessId: string;
-  role: "LEDGER_VIEWER" | "LEDGER_LOGGER";
+  role: BusinessAccessRole;
+  allLedgers: boolean;
   ledgerIds: string[];
 };
 
@@ -45,7 +63,7 @@ export function parseProvisionUser(input: ProvisionUserInput): { ok: true; body:
     return { ok: false, error: "Check the second phone number." };
   }
   if (input.assignments.length === 0) {
-    return { ok: false, error: "Select at least one business." };
+    return { ok: false, error: "Give access to at least one business." };
   }
   const seen = new Set<string>();
   const assignments = [];
@@ -54,12 +72,13 @@ export function parseProvisionUser(input: ProvisionUserInput): { ok: true; body:
       return { ok: false, error: "Select each business once." };
     }
     seen.add(assignment.businessId);
-    if (assignment.role !== "LEDGER_VIEWER" && assignment.role !== "LEDGER_LOGGER") {
-      return { ok: false, error: "Choose a ledger viewer or ledger logger role." };
+    if (!isBusinessAccessRole(assignment.role)) {
+      return { ok: false, error: "Choose an access level for each business." };
     }
-    const ledgerIds = [...new Set(assignment.ledgerIds)];
-    if (ledgerIds.length === 0) {
-      return { ok: false, error: "Select at least one ledger for each business." };
+    const everyLedger = assignment.allLedgers || assignment.role === "BUSINESS_ADMIN";
+    const ledgerIds = everyLedger ? [] : [...new Set(assignment.ledgerIds)];
+    if (!everyLedger && ledgerIds.length === 0) {
+      return { ok: false, error: "Pick at least one ledger, or choose All ledgers." };
     }
     assignments.push({ businessId: assignment.businessId, role: assignment.role, ledgerIds });
   }
@@ -115,6 +134,10 @@ export function saveProvisionAttempt(
     `${ATTEMPT_PREFIX}${sessionId}:${organizationId}`,
     JSON.stringify({ idempotencyKey, body }),
   );
+}
+
+export function clearProvisionAttempt(storage: Storage, sessionId: string, organizationId: string): void {
+  storage.removeItem(`${ATTEMPT_PREFIX}${sessionId}:${organizationId}`);
 }
 
 export function loadProvisionAttempt(

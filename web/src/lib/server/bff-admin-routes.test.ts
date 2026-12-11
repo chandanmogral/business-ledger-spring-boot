@@ -83,7 +83,7 @@ import { POST as createAccount } from "@/app/api/bff/admin/accounts/route";
 import { POST as createBusiness } from "@/app/api/bff/admin/businesses/route";
 import { POST as createLedger } from "@/app/api/bff/admin/ledgers/route";
 import { springAccessContext } from "./spring-api";
-import { GET as listInvitations, POST as createInvitation } from "@/app/api/bff/admin/invitations/route";
+import { PUT as replaceLedgerAccess } from "@/app/api/bff/admin/users/[userId]/assignments/[businessId]/ledgers/route";
 import { POST as assignUser } from "@/app/api/bff/admin/businesses/[businessId]/assignments/route";
 import { GET as listUsers, POST as createUser } from "@/app/api/bff/admin/users/route";
 
@@ -151,7 +151,7 @@ describe("admin BFF create routes", () => {
 
   it("rejects a missing session", async () => {
     getSessionTokenOrNull.mockResolvedValue(null);
-    const response = await createInvitation(requestFor("/api/bff/admin/invitations", { inviteeEmail: "a@example.com" }));
+    const response = await createBusiness(requestFor("/api/bff/admin/businesses", { name: "Shop" }));
     expect(response.status).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -186,19 +186,31 @@ describe("admin BFF create routes", () => {
     expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBe("admin-key-12345678");
   });
 
-  it("returns the one-time invitation token only from create and not from list", async () => {
-    const created = await createInvitation(
-      requestFor("/api/bff/admin/invitations", { inviteeEmail: "a@example.com", inviteeDisplayName: "A", proposedRole: "MEMBER" }),
+  it("forwards ledger access changes with PUT and the idempotency key", async () => {
+    const path = `/api/bff/admin/users/user-2/assignments/${BUSINESS_ID}/ledgers`;
+    const params = { params: Promise.resolve({ userId: "user-2", businessId: BUSINESS_ID }) };
+    const response = await replaceLedgerAccess(requestFor(path, { allLedgers: true }), params);
+    expect(response.status).toBe(200);
+    const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`http://127.0.0.1:8080/api/v1/organizations/org-1/users/user-2/assignments/${BUSINESS_ID}/ledgers`);
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual({ allLedgers: true });
+    expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBe("admin-key-12345678");
+  });
+
+  it("rejects ledger access changes for a business outside the caller scope or with extra fields", async () => {
+    const other = "33333333-3333-4333-8333-333333333333";
+    const outside = await replaceLedgerAccess(
+      requestFor(`/api/bff/admin/users/user-2/assignments/${other}/ledgers`, { ledgerIds: ["l-1"] }),
+      { params: Promise.resolve({ userId: "user-2", businessId: other }) },
     );
-    expect(created.headers.get("Cache-Control")).toBe("no-store");
-    const createdBody = (await created.json()) as { invitationToken?: string };
-    expect(createdBody.invitationToken).toBe("once");
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
-      new Response(JSON.stringify([{ id: "inv-1", deliveryStatus: "PENDING" }]), { status: 200 }),
+    expect(outside.status).toBe(403);
+    const extra = await replaceLedgerAccess(
+      requestFor(`/api/bff/admin/users/user-2/assignments/${BUSINESS_ID}/ledgers`, { ledgerIds: ["l-1"], role: "X" }),
+      { params: Promise.resolve({ userId: "user-2", businessId: BUSINESS_ID }) },
     );
-    const listed = await listInvitations(new Request("http://127.0.0.1:3000/api/bff/admin/invitations?org=org-1"));
-    const listedBody = await listed.json();
-    expect(JSON.stringify(listedBody)).not.toContain("once");
+    expect(extra.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("rejects account create without a session, a valid origin, or CSRF", async () => {
