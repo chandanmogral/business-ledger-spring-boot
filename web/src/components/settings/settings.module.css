@@ -1,21 +1,21 @@
 .page {
-  display: grid;
-  gap: var(--bl-space-5);
   max-width: 72rem;
   margin: 0 auto;
-  padding: var(--bl-space-6) var(--bl-space-4) var(--bl-space-10);
+  padding: var(--bl-space-2) var(--bl-space-4) var(--bl-space-10);
 }
 
-.header h1 {
-  margin: 0;
+.title {
+  margin: 0 0 var(--bl-space-3);
+  padding: 0 var(--bl-space-3);
   color: var(--bl-color-navy);
   font-size: var(--bl-font-size-2xl);
+  line-height: var(--bl-line-height-tight);
 }
 
-.header p {
-  margin: var(--bl-space-1) 0 0;
-  color: var(--bl-color-muted);
-  font-size: var(--bl-font-size-sm);
+@media (max-width: 52rem) {
+  .title {
+    padding: 0;
+  }
 }
 
 .layout {
@@ -33,9 +33,20 @@
 
 /* Section index */
 
-.index {
+/* The menu stays in place below the app header and business bar while the sections scroll. */
+.indexNav {
   position: sticky;
-  top: var(--bl-space-4);
+  top: calc(var(--bl-header-height) + var(--bl-scope-bar-height) + var(--bl-space-4));
+  align-self: start;
+}
+
+@media (max-width: 52rem) {
+  .indexNav {
+    position: static;
+  }
+}
+
+.index {
   display: grid;
   gap: var(--bl-space-1);
   margin: 0;
@@ -45,7 +56,6 @@
 
 @media (max-width: 52rem) {
   .index {
-    position: static;
     display: flex;
     flex-wrap: wrap;
   }
@@ -67,8 +77,10 @@
   background: var(--bl-color-canvas);
 }
 
-.indexActive a {
-  background: var(--bl-color-selected);
+.indexActive a,
+.indexActive a:hover {
+  background: var(--bl-color-teal-soft);
+  box-shadow: inset 3px 0 0 var(--bl-color-teal);
   color: var(--bl-color-navy);
   font-weight: var(--bl-font-weight-semibold);
 }
@@ -99,7 +111,20 @@
   border-radius: var(--bl-radius-lg);
   background: var(--bl-color-surface, #fff);
   box-shadow: var(--bl-shadow-card);
-  scroll-margin-top: var(--bl-space-4);
+  scroll-margin-top: calc(var(--bl-header-height) + var(--bl-scope-bar-height) + var(--bl-space-4));
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+/* The section opened from the menu. */
+.cardActive {
+  border-color: var(--bl-color-teal);
+  box-shadow: 0 0 0 1px var(--bl-color-teal), var(--bl-shadow-card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }
 
 .cardHeader {
@@ -469,4 +494,8 @@
   font-weight: var(--bl-font-weight-semibold);
   text-decoration: underline;
   cursor: pointer;
+}
+
+.card:focus {
+  outline: none;
 }
