@@ -258,7 +258,28 @@ public class BusinessUserAssignmentRepository {
                 .list();
     }
 
+    /**
+     * Creates or reactivates an assignment, or changes the role of an active one. A reactivated
+     * (previously revoked) assignment starts again with access to all ledgers: the ledger list it
+     * had before revocation is removed, so re-assigning never silently restores an old, narrower
+     * list. An active assignment keeps its ledger scope. Run inside the caller's transaction.
+     */
     public boolean assignActive(UUID organizationId, UUID businessId, UUID userId, BusinessRole role) {
+        boolean reactivating =
+                jdbc.sql(
+                                """
+                                SELECT COUNT(*) FROM app.business_user_assignment
+                                WHERE organization_id = :organizationId
+                                  AND business_id = :businessId
+                                  AND user_id = :userId
+                                  AND (status <> 'ACTIVE' OR revoked_at IS NOT NULL)
+                                """)
+                        .param("organizationId", organizationId)
+                        .param("businessId", businessId)
+                        .param("userId", userId)
+                        .query(Long.class)
+                        .single()
+                        > 0;
         int updated =
                 jdbc.sql(
                                 """
@@ -267,6 +288,12 @@ public class BusinessUserAssignmentRepository {
                                 ) VALUES (:organizationId, :businessId, :userId, :role, 'ACTIVE')
                                 ON CONFLICT (organization_id, business_id, user_id) DO UPDATE
                                   SET business_role = EXCLUDED.business_role,
+                                      ledger_scope = CASE
+                                        WHEN app.business_user_assignment.status <> 'ACTIVE'
+                                          OR app.business_user_assignment.revoked_at IS NOT NULL
+                                        THEN 'ALL'
+                                        ELSE app.business_user_assignment.ledger_scope
+                                      END,
                                       status = 'ACTIVE',
                                       revoked_at = NULL,
                                       assigned_at = NOW()
@@ -279,6 +306,19 @@ public class BusinessUserAssignmentRepository {
                         .param("userId", userId)
                         .param("role", role.name())
                         .update();
+        if (reactivating && updated == 1) {
+            jdbc.sql(
+                            """
+                            DELETE FROM app.business_assignment_ledger
+                            WHERE organization_id = :organizationId
+                              AND business_id = :businessId
+                              AND user_id = :userId
+                            """)
+                    .param("organizationId", organizationId)
+                    .param("businessId", businessId)
+                    .param("userId", userId)
+                    .update();
+        }
         return updated == 1;
     }
 

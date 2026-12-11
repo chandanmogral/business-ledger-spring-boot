@@ -2,6 +2,7 @@ package com.loctell.businessledger.server.organizations;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.loctell.businessledger.server.business.BusinessAssignmentService;
 import com.loctell.businessledger.server.business.domain.BusinessRole;
 import com.loctell.businessledger.server.business.persistence.BusinessUserAssignmentRepository;
 import com.loctell.businessledger.server.identity.domain.UserStatus;
@@ -57,6 +58,7 @@ class LedgerAccessReplacementIntegrationTest extends PostgresIntegrationSupport 
     @Autowired OrganizationRepository organizationRepository;
     @Autowired OrganizationMembershipRepository membershipRepository;
     @Autowired BusinessUserAssignmentRepository assignmentRepository;
+    @Autowired BusinessAssignmentService businessAssignmentService;
     @Autowired LedgerJournalService ledgerJournalService;
     @Autowired ChartOfAccountsService chartOfAccountsService;
     @Autowired JwtTokenService jwtTokenService;
@@ -161,6 +163,56 @@ class LedgerAccessReplacementIntegrationTest extends PostgresIntegrationSupport 
                 .isInstanceOf(AuthorizationService.AuthorizationException.class);
         assertThat(assignmentRepository.listSelectedLedgers(org, member, shop)).containsExactly(shopLedger);
         assertThat(audits("LEDGER_ACCESS_REPLACED")).isZero();
+    }
+
+    @Test
+    void reassigningARevokedMemberStartsAgainWithAllLedgers() {
+        assertThat(assignmentRepository.findActiveScoped(org, member, shop).orElseThrow().ledgerScope())
+                .isEqualTo("SELECTED");
+        businessAssignmentService.revoke(orgAdmin, org, shop, member, "Test revoke");
+        assertThat(assignmentRepository.findActiveScoped(org, member, shop)).isEmpty();
+
+        businessAssignmentService.assign(orgAdmin, org, shop, member, BusinessRole.LEDGER_LOGGER);
+
+        var scoped = assignmentRepository.findActiveScoped(org, member, shop).orElseThrow();
+        assertThat(scoped.ledgerScope()).isEqualTo("ALL");
+        assertThat(scoped.businessRole()).isEqualTo(BusinessRole.LEDGER_LOGGER);
+        assertThat(assignmentRepository.listSelectedLedgers(org, member, shop)).isEmpty();
+        assertThat(jdbc.sql(
+                                """
+                                SELECT COUNT(*) FROM app.business_assignment_ledger
+                                WHERE organization_id = :org AND business_id = :shop AND user_id = :member
+                                """)
+                        .param("org", org)
+                        .param("shop", shop)
+                        .param("member", member)
+                        .query(Long.class)
+                        .single())
+                .as("no leftover ledger rows from before the revocation")
+                .isZero();
+        authorizationService.requireLedgerPost(member, org, shopLedger);
+        authorizationService.requireLedgerPost(member, org, shopOtherLedger);
+    }
+
+    @Test
+    void anActiveAssignmentKeepsItsLedgerScopeWhenItsRoleChanges() {
+        assertThat(assignmentRepository.assignActive(org, warehouse, member, BusinessRole.LEDGER_LOGGER))
+                .isTrue();
+        var scoped = assignmentRepository.findActiveScoped(org, member, warehouse).orElseThrow();
+        assertThat(scoped.ledgerScope()).isEqualTo("SELECTED");
+        assertThat(scoped.businessRole()).isEqualTo(BusinessRole.LEDGER_LOGGER);
+        assertThat(assignmentRepository.listSelectedLedgers(org, member, warehouse))
+                .containsExactly(warehouseLedger);
+    }
+
+    @Test
+    void aFreshAssignmentHasAllLedgers() {
+        UUID fresh = user("la-new-" + run, "Fresh");
+        membershipRepository.insert(org, fresh, OrgRole.MEMBER, MembershipStatus.ACTIVE);
+        businessAssignmentService.assign(orgAdmin, org, shop, fresh, BusinessRole.LEDGER_VIEWER);
+        assertThat(assignmentRepository.findActiveScoped(org, fresh, shop).orElseThrow().ledgerScope())
+                .isEqualTo("ALL");
+        assertThat(assignmentRepository.listSelectedLedgers(org, fresh, shop)).isEmpty();
     }
 
     @Test
