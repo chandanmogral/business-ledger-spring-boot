@@ -100,23 +100,74 @@ class PlatformOrganizationRegistrationIntegrationTest extends PostgresIntegratio
     }
 
     @Test
-    void duplicateIdentityRollsBackTheWholeRegistration() {
-        var existing = appUserRepository.insert("taken-" + run + "@example.com", "Taken", UserStatus.ACTIVE);
-        appUserRepository.setLoginUsername(existing.id(), "taken-" + run);
+    void duplicateEmailRollsBackTheWholeRegistration() {
+        appUserRepository.insert("taken-" + run + "@example.com", "Taken", UserStatus.ACTIVE);
 
         assertThatThrownBy(() -> platformOrganizationService.create(
                         platformAdmin,
                         PlatformRegistrationFixtures.command(run, "fresh-" + run, "TAKEN-" + run + "@example.com")))
                 .isInstanceOfSatisfying(PlatformOrganizationException.class,
                         ex -> assertThat(ex.code()).isEqualTo("ADMIN_IDENTITY_TAKEN"));
-        assertThatThrownBy(() -> platformOrganizationService.create(
-                        platformAdmin,
-                        PlatformRegistrationFixtures.command(run, "Taken-" + run, "fresh-" + run + "@example.com")))
-                .isInstanceOfSatisfying(PlatformOrganizationException.class,
-                        ex -> assertThat(ex.code()).isEqualTo("ADMIN_IDENTITY_TAKEN"));
 
         assertThat(organizationRepository.findBySlug("customer-" + run)).isEmpty();
         assertThat(appUserRepository.findByLoginEmailNormalized("fresh-" + run + "@example.com")).isEmpty();
+    }
+
+    @Test
+    void usernamesAreUniquePerOrganizationButMayRepeatAcrossOrganizations() {
+        String shared = "admin-" + run;
+        var first = platformOrganizationService.create(
+                platformAdmin, PlatformRegistrationFixtures.command("a" + run, shared, "first-" + run + "@example.com"));
+        var second = platformOrganizationService.create(
+                platformAdmin, PlatformRegistrationFixtures.command("b" + run, shared, "second-" + run + "@example.com"));
+        assertThat(first.firstAdmin().userId()).isNotEqualTo(second.firstAdmin().userId());
+
+        // Each organization's sign-in resolves its own "admin-<run>".
+        String secondPassword = "second-admin-secret-2";
+        passwordCredentialRepository.upsert(second.firstAdmin().userId(), passwordHasher.hash(secondPassword), true);
+        assertThat(passwordAuthenticationService
+                        .authenticate(shared, "customer-a" + run, PlatformRegistrationFixtures.ADMIN_PASSWORD)
+                        .realm())
+                .isEqualTo("tenant");
+        assertThat(passwordAuthenticationService.authenticate(shared, "customer-b" + run, secondPassword).realm())
+                .isEqualTo("tenant");
+        assertThatThrownBy(() -> passwordAuthenticationService.authenticate(
+                        shared, "customer-b" + run, PlatformRegistrationFixtures.ADMIN_PASSWORD))
+                .isInstanceOf(SessionTokenService.SessionException.class);
+
+        // Inside one organization the username cannot repeat, whichever way the second user arrives.
+        var intruder = appUserRepository.insert("intruder-" + run + "@example.com", "Intruder", UserStatus.ACTIVE);
+        appUserRepository.setLoginUsername(intruder.id(), shared.toUpperCase());
+        assertThat(appUserRepository.isUsernameTakenInOrganization(first.organization().id(), shared.toUpperCase())).isTrue();
+        assertThatThrownBy(() -> membershipRepository.insert(
+                        first.organization().id(), intruder.id(), OrgRole.MEMBER,
+                        com.loctell.businessledger.server.organizations.domain.MembershipStatus.ACTIVE))
+                .hasMessageContaining("organization_username_unique");
+
+        var member = appUserRepository.insert("member-" + run + "@example.com", "Member", UserStatus.ACTIVE);
+        appUserRepository.setLoginUsername(member.id(), "member-" + run);
+        membershipRepository.insert(
+                first.organization().id(), member.id(), OrgRole.MEMBER,
+                com.loctell.businessledger.server.organizations.domain.MembershipStatus.ACTIVE);
+        assertThatThrownBy(() -> appUserRepository.setLoginUsername(member.id(), shared))
+                .hasMessageContaining("organization_username_unique");
+    }
+
+    @Test
+    void tenantUsernameMayEqualAPlatformAdminUsernameWithoutAffectingPlatformSignIn() {
+        String platformPassword = "platform-admin-secret-9";
+        appUserRepository.setLoginUsername(platformAdmin, "boss-" + run);
+        passwordCredentialRepository.upsert(platformAdmin, passwordHasher.hash(platformPassword), false);
+
+        platformOrganizationService.create(
+                platformAdmin, PlatformRegistrationFixtures.command(run, "boss-" + run, "boss-" + run + "@example.com"));
+
+        assertThat(passwordAuthenticationService.authenticate("boss-" + run, "loctell", platformPassword).realm())
+                .isEqualTo("platform");
+        assertThat(passwordAuthenticationService
+                        .authenticate("boss-" + run, "customer-" + run, PlatformRegistrationFixtures.ADMIN_PASSWORD)
+                        .realm())
+                .isEqualTo("tenant");
     }
 
     @Test
@@ -144,6 +195,42 @@ class PlatformOrganizationRegistrationIntegrationTest extends PostgresIntegratio
         assertCode(withBilling(base, new PlatformOrganizationService.BillingInput(
                         LocalDate.of(2026, 12, 1), "billing@example.com", null, 1L, 0L, "JPY", "M")), "VALIDATION_FAILED");
         assertThat(organizationRepository.findBySlug("customer-" + run)).isEmpty();
+    }
+
+    @Test
+    void everyBillingFieldIsOptionalButAmountsNeedACurrency() {
+        var base = PlatformRegistrationFixtures.command(run);
+        var empty = new PlatformOrganizationService.BillingInput(null, " ", null, null, null, null, "");
+        var created = platformOrganizationService.create(platformAdmin, withBilling(base, empty));
+        var billing = created.organization().billing();
+        assertThat(billing.billDate()).isNull();
+        assertThat(billing.billingEmail()).isNull();
+        assertThat(billing.billingAmountMinor()).isNull();
+        assertThat(billing.pendingAmountMinor()).isNull();
+        assertThat(billing.currency()).isNull();
+        assertThat(billing.managerName()).isNull();
+
+        String other = "n" + run;
+        var noBilling = new PlatformOrganizationService.RegistrationCommand(
+                "Customer " + other, "customer-" + other, PlatformRegistrationFixtures.address(), null,
+                PlatformRegistrationFixtures.admin("admin-" + other, "admin-" + other + "@example.com",
+                        PlatformRegistrationFixtures.ADMIN_PASSWORD));
+        assertThat(platformOrganizationService.create(platformAdmin, noBilling).organization().billing().currency()).isNull();
+
+        String third = "c" + run;
+        var amountOnly = new PlatformOrganizationService.BillingInput(null, null, null, 500L, null, null, null);
+        assertThatThrownBy(() -> platformOrganizationService.create(platformAdmin, new PlatformOrganizationService.RegistrationCommand(
+                        "Customer " + third, "customer-" + third, PlatformRegistrationFixtures.address(), amountOnly,
+                        PlatformRegistrationFixtures.admin("admin-" + third, "admin-" + third + "@example.com",
+                                PlatformRegistrationFixtures.ADMIN_PASSWORD))))
+                .isInstanceOfSatisfying(PlatformOrganizationException.class,
+                        ex -> assertThat(ex.code()).isEqualTo("VALIDATION_FAILED"));
+
+        // Billing can be cleared again on edit.
+        var cleared = platformOrganizationService.updateDetails(platformAdmin, created.organization().id(),
+                new PlatformOrganizationService.DetailsCommand(PlatformRegistrationFixtures.address(), empty,
+                        new PlatformOrganizationService.AdminContactInput("Asha", "Iyer", "+91 98450 12345", "admin-" + run + "@example.com")));
+        assertThat(cleared.organization().billing().billingEmail()).isNull();
     }
 
     @Test

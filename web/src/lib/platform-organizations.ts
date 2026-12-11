@@ -105,7 +105,7 @@ export function emptyRegistrationForm(): RegistrationForm {
     billingEmail: "",
     paidThroughDate: "",
     billingAmount: "",
-    pendingAmount: "0.00",
+    pendingAmount: "",
     currency: "INR",
     managerName: "",
     adminFirstName: "",
@@ -146,8 +146,8 @@ export function formFromDetail(detail: PlatformOrganizationDetail): Registration
     billingEmail: billing?.billingEmail ?? "",
     paidThroughDate: billing?.paidThroughDate ?? "",
     billingAmount: minorToMajor(billing?.billingAmountMinor),
-    pendingAmount: minorToMajor(billing?.pendingAmountMinor) || "0.00",
-    currency: billing?.currency ?? "INR",
+    pendingAmount: minorToMajor(billing?.pendingAmountMinor),
+    currency: billing?.currency ?? "",
     managerName: billing?.managerName ?? "",
     adminFirstName: primaryAdmin?.firstName ?? "",
     adminLastName: primaryAdmin?.lastName ?? "",
@@ -241,27 +241,32 @@ export function validateRegistration(
   }
   requireText(errors, form, "country", "Country", 80);
 
-  if (!ISO_DATE.test(form.billDate)) {
-    errors.billDate = "Bill date is required.";
+  // Every billing field is optional; whatever is entered must be valid.
+  if (form.billDate && !ISO_DATE.test(form.billDate)) {
+    errors.billDate = "Enter a valid date.";
   }
   if (form.paidThroughDate && !ISO_DATE.test(form.paidThroughDate)) {
     errors.paidThroughDate = "Enter a valid date.";
   } else if (form.paidThroughDate && ISO_DATE.test(form.billDate) && form.paidThroughDate < form.billDate) {
     errors.paidThroughDate = "Paid-through date cannot be before the bill date.";
   }
-  if (!EMAIL.test(form.billingEmail.trim())) {
+  if (form.billingEmail.trim() && !EMAIL.test(form.billingEmail.trim())) {
     errors.billingEmail = "Enter a valid billing email address.";
   }
-  if (majorToMinor(form.billingAmount) === null) {
+  if (form.billingAmount.trim() && majorToMinor(form.billingAmount) === null) {
     errors.billingAmount = "Enter an amount of zero or more with up to two decimals.";
   }
-  if (majorToMinor(form.pendingAmount) === null) {
+  if (form.pendingAmount.trim() && majorToMinor(form.pendingAmount) === null) {
     errors.pendingAmount = "Enter an amount of zero or more with up to two decimals.";
   }
-  if (!(BILLING_CURRENCIES as readonly string[]).includes(form.currency)) {
+  if (form.currency && !(BILLING_CURRENCIES as readonly string[]).includes(form.currency)) {
     errors.currency = "Choose a supported currency.";
+  } else if (!form.currency && (form.billingAmount.trim() || form.pendingAmount.trim())) {
+    errors.currency = "Choose a currency for the amounts.";
   }
-  requireText(errors, form, "managerName", "Manager name", 120);
+  if (form.managerName.trim().length > 120) {
+    errors.managerName = "Manager name must be 120 characters or fewer.";
+  }
 
   if (!hasAdmin) {
     return errors;
@@ -341,13 +346,13 @@ function addressAndBilling(form: RegistrationForm) {
       country: form.country.trim(),
     },
     billing: {
-      billDate: form.billDate,
-      billingEmail: form.billingEmail.trim(),
+      billDate: form.billDate || null,
+      billingEmail: blank(form.billingEmail),
       paidThroughDate: form.paidThroughDate || null,
-      billingAmountMinor: (majorToMinor(form.billingAmount) ?? BigInt(0)).toString(),
-      pendingAmountMinor: (majorToMinor(form.pendingAmount) ?? BigInt(0)).toString(),
-      currency: form.currency,
-      managerName: form.managerName.trim(),
+      billingAmountMinor: form.billingAmount.trim() ? (majorToMinor(form.billingAmount) ?? BigInt(0)).toString() : null,
+      pendingAmountMinor: form.pendingAmount.trim() ? (majorToMinor(form.pendingAmount) ?? BigInt(0)).toString() : null,
+      currency: form.currency || null,
+      managerName: blank(form.managerName),
     },
   };
 }
@@ -358,7 +363,7 @@ export function describePlatformError(code: string | undefined, fallback: string
     case "SLUG_TAKEN":
       return "That slug is already used by another organization. Choose a different slug.";
     case "ADMIN_IDENTITY_TAKEN":
-      return "That administrator email or username already belongs to an account. Use different details.";
+      return "That administrator email already belongs to an account. Use a different email.";
     case "ADMIN_EMAIL_TAKEN":
       return "That administrator email already belongs to another account. Use a different email.";
     case "PASSWORD_POLICY":

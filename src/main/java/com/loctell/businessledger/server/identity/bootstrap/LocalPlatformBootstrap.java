@@ -71,7 +71,9 @@ public class LocalPlatformBootstrap implements ApplicationRunner {
         if (organizationRepository.findBySlug(PasswordPolicy.PLATFORM_REALM).isEmpty()) {
             organizationRepository.insertReserved("Loctell", PasswordPolicy.PLATFORM_REALM);
         }
-        var existing = appUserRepository.findByUsernameOrEmail(username);
+        var existing = appUserRepository
+                .findPlatformLoginUser(username)
+                .or(() -> appUserRepository.findByLoginEmailNormalized(email.trim().toLowerCase()));
         var user =
                 existing.orElseGet(
                         () -> appUserRepository.insert(email, displayName, UserStatus.ACTIVE));

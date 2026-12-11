@@ -158,8 +158,7 @@ export function RegistrationForm(props: Props) {
         if (result.code === "SLUG_TAKEN") {
           serverErrors.slug = "This slug is already in use.";
         } else if (result.code === "ADMIN_IDENTITY_TAKEN") {
-          serverErrors.adminEmail = "This email or username is already in use.";
-          serverErrors.adminUsername = "This email or username is already in use.";
+          serverErrors.adminEmail = "This email already belongs to an account.";
         } else if (result.code === "PASSWORD_POLICY") {
           serverErrors.adminPassword = "This password does not meet the policy.";
         }
@@ -315,13 +314,13 @@ export function RegistrationForm(props: Props) {
 
           <fieldset className={styles.group}>
             <legend><span className={styles.step} aria-hidden="true">3</span> Billing</legend>
-            <p className={styles.groupHint}>Platform billing records only. Not part of the organization’s ledgers or reports.</p>
+            <p className={styles.groupHint}>All optional. Platform billing records only; not part of the organization’s ledgers or reports.</p>
             <div className={styles.fieldGrid}>
-              {field("billDate", { type: "date", required: true })}
+              {field("billDate", { type: "date" })}
               {field("paidThroughDate", { type: "date", hint: "Leave empty if nothing is paid yet." })}
               <div className={styles.field}>
                 <label htmlFor="org-currency">
-                  Currency<span className={styles.required} aria-hidden="true"> *</span>
+                  Currency<span className={styles.optional}> (optional)</span>
                 </label>
                 <select
                   id="org-currency"
@@ -331,16 +330,17 @@ export function RegistrationForm(props: Props) {
                   aria-describedby={errors.currency ? "org-currency-error" : undefined}
                   disabled={submitting || created || locked}
                 >
+                  <option value="">Not set</option>
                   {BILLING_CURRENCIES.map((code) => (
                     <option key={code} value={code}>{code}</option>
                   ))}
                 </select>
                 {errors.currency ? <p id="org-currency-error" className={styles.fieldError}>{errors.currency}</p> : null}
               </div>
-              {field("billingEmail", { type: "email", required: true, inputMode: "email", autoComplete: "email" })}
-              {field("billingAmount", { required: true, inputMode: "decimal", prefix: form.currency, hint: "Up to two decimals." })}
-              {field("pendingAmount", { required: true, inputMode: "decimal", prefix: form.currency, hint: "Entered separately; not calculated." })}
-              {field("managerName", { required: true, wide: true, hint: "Account manager responsible for this customer." })}
+              {field("billingEmail", { type: "email", inputMode: "email", autoComplete: "email" })}
+              {field("billingAmount", { inputMode: "decimal", prefix: form.currency || undefined, hint: "Up to two decimals. Needs a currency." })}
+              {field("pendingAmount", { inputMode: "decimal", prefix: form.currency || undefined, hint: "Entered separately; not calculated." })}
+              {field("managerName", { wide: true, hint: "Account manager responsible for this customer." })}
             </div>
           </fieldset>
 
@@ -365,7 +365,7 @@ export function RegistrationForm(props: Props) {
                 {field("adminLastName", { required: true, autoComplete: "off" })}
                 {field("adminPhone", { type: "tel", required: true, inputMode: "tel" })}
                 {field("adminEmail", { type: "email", required: true, inputMode: "email" })}
-                {field("adminUsername", { required: true, wide: true, hint: "2–32 lowercase letters, digits, dots, hyphens or underscores." })}
+                {field("adminUsername", { required: true, wide: true, hint: "2–32 lowercase letters, digits, dots, hyphens or underscores. Must be unique within this organization; other organizations may use the same username." })}
                 {editing ? null : (
                   <>
                     {field("adminPassword", {

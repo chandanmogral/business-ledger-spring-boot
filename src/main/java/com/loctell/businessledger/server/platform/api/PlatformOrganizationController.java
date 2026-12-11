@@ -122,7 +122,7 @@ public class PlatformOrganizationController {
             @NotBlank String name,
             @NotBlank String slug,
             @NotNull AddressRequest address,
-            @NotNull BillingRequest billing,
+            BillingRequest billing,
             @NotNull FirstAdminRequest firstAdmin) {
 
         PlatformOrganizationService.RegistrationCommand toCommand() {
@@ -130,7 +130,7 @@ public class PlatformOrganizationController {
                     name,
                     slug,
                     address.toInput(),
-                    billing.toInput(),
+                    billing == null ? null : billing.toInput(),
                     new PlatformOrganizationService.FirstAdminInput(
                             firstAdmin.firstName(),
                             firstAdmin.lastName(),
@@ -142,12 +142,12 @@ public class PlatformOrganizationController {
     }
 
     public record UpdateDetailsRequest(
-            @NotNull AddressRequest address, @NotNull BillingRequest billing, AdminContactRequest primaryAdmin) {
+            @NotNull AddressRequest address, BillingRequest billing, AdminContactRequest primaryAdmin) {
 
         PlatformOrganizationService.DetailsCommand toCommand() {
             return new PlatformOrganizationService.DetailsCommand(
                     address.toInput(),
-                    billing.toInput(),
+                    billing == null ? null : billing.toInput(),
                     primaryAdmin == null
                             ? null
                             : new PlatformOrganizationService.AdminContactInput(

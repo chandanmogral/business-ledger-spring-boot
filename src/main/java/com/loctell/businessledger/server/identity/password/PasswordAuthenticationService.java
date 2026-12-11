@@ -64,7 +64,10 @@ public class PasswordAuthenticationService {
             throw new SessionTokenService.SessionException("Authentication failed");
         }
         boolean platformRealm = PasswordPolicy.isPlatformRealm(organizationSlug);
-        var user = appUserRepository.findByUsernameOrEmail(identifier).orElse(null);
+        var user = (platformRealm
+                        ? appUserRepository.findPlatformLoginUser(identifier)
+                        : appUserRepository.findTenantLoginUser(identifier, organizationSlug))
+                .orElse(null);
         var credential = user == null ? null : passwordCredentialRepository.findByUserId(user.id()).orElse(null);
         if (user == null || credential == null || user.status() != UserStatus.ACTIVE) {
             passwordHasher.matchDummy(password);

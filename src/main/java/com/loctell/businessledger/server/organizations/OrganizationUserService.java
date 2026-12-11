@@ -130,7 +130,7 @@ public class OrganizationUserService {
         if (replay.isPresent()) {
             return loadProvisioned(organizationId, replay.get());
         }
-        if (identityTaken(validated.email(), validated.username())) {
+        if (identityTaken(organizationId, validated.email(), validated.username())) {
             throw LedgerValidationException.badRequest("Request validation failed");
         }
         UUID userId;
@@ -293,19 +293,10 @@ public class OrganizationUserService {
                 .orElse(null);
     }
 
-    private boolean identityTaken(String email, String username) {
-        if (appUserRepository.findByLoginEmailNormalized(email).isPresent()) {
-            return true;
-        }
-        return jdbc.sql(
-                        """
-                        SELECT 1 FROM app.app_user
-                        WHERE login_username IS NOT NULL AND lower(login_username) = :username
-                        """)
-                .param("username", username)
-                .query(Integer.class)
-                .optional()
-                .isPresent();
+    /** Email is globally unique; the username only has to be unique within this organization. */
+    private boolean identityTaken(UUID organizationId, String email, String username) {
+        return appUserRepository.findByLoginEmailNormalized(email).isPresent()
+                || appUserRepository.isUsernameTakenInOrganization(organizationId, username);
     }
 
     private List<ResolvedAssignment> resolveAssignments(UUID organizationId, List<AssignmentCommand> requested) {

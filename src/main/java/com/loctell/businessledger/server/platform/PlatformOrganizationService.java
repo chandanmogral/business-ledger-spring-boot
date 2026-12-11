@@ -114,8 +114,9 @@ public class PlatformOrganizationService {
         if (organizationRepository.findBySlug(valid.slug()).isPresent()) {
             throw PlatformOrganizationException.slugTaken();
         }
-        if (appUserRepository.findByLoginEmailNormalized(valid.admin().email()).isPresent()
-                || appUserRepository.isLoginUsernameTaken(valid.admin().username())) {
+        // Email is globally unique. The username only has to be unique inside the new organization, which has no
+        // members yet, so the same username may already exist in other organizations.
+        if (appUserRepository.findByLoginEmailNormalized(valid.admin().email()).isPresent()) {
             throw PlatformOrganizationException.adminIdentityTaken();
         }
         UUID organizationId;
@@ -169,7 +170,7 @@ public class PlatformOrganizationService {
     @Transactional
     public PlatformOrganizationDetail updateDetails(UUID callerId, UUID organizationId, DetailsCommand command) {
         authorizationService.requirePlatformAdmin(callerId);
-        if (command == null || command.address() == null || command.billing() == null) {
+        if (command == null || command.address() == null) {
             throw PlatformOrganizationException.validation("Organization details are incomplete");
         }
         OrganizationAddress address = validateAddress(command.address());
@@ -312,7 +313,7 @@ public class PlatformOrganizationService {
     }
 
     private ValidatedRegistration validate(RegistrationCommand command) {
-        if (command == null || command.address() == null || command.billing() == null || command.firstAdmin() == null) {
+        if (command == null || command.address() == null || command.firstAdmin() == null) {
             throw PlatformOrganizationException.validation("Organization details are incomplete");
         }
         String name = required(command.name(), 120, "Organization name is required");
@@ -356,29 +357,42 @@ public class PlatformOrganizationService {
                 required(a.country(), 80, "Country is required"));
     }
 
+    /**
+     * Every billing field is optional. What is given must still be valid: a well-formed email, nonnegative amounts,
+     * a paid-through date not before the bill date, and a supported currency, which is required once an amount is
+     * entered (an amount means nothing without one). A missing billing object is treated as all fields empty.
+     */
     private static OrganizationBilling validateBilling(BillingInput b) {
-        if (b.billDate() == null) {
-            throw PlatformOrganizationException.validation("Bill date is required");
+        if (b == null) {
+            return new OrganizationBilling(null, null, null, null, null, null, null);
         }
-        if (b.paidThroughDate() != null && b.paidThroughDate().isBefore(b.billDate())) {
+        if (b.paidThroughDate() != null && b.billDate() != null && b.paidThroughDate().isBefore(b.billDate())) {
             throw PlatformOrganizationException.validation("Paid-through date cannot be before the bill date");
         }
-        String billingEmail = required(b.billingEmail(), 200, "Billing email is required").toLowerCase(Locale.ROOT);
-        if (!EMAIL.matcher(billingEmail).matches()) {
-            throw PlatformOrganizationException.validation("Billing email is invalid");
+        String billingEmail = optional(b.billingEmail(), 200, "Billing email is too long");
+        if (billingEmail != null) {
+            billingEmail = billingEmail.toLowerCase(Locale.ROOT);
+            if (!EMAIL.matcher(billingEmail).matches()) {
+                throw PlatformOrganizationException.validation("Billing email is invalid");
+            }
         }
-        String currency = b.currency() == null ? "" : b.currency().trim().toUpperCase(Locale.ROOT);
-        if (!BILLING_CURRENCIES.contains(currency)) {
+        Long billingAmount = amount(b.billingAmountMinor(), "Billing amount");
+        Long pendingAmount = amount(b.pendingAmountMinor(), "Pending amount");
+        String currency = b.currency() == null || b.currency().isBlank() ? null : b.currency().trim().toUpperCase(Locale.ROOT);
+        if (currency != null && !BILLING_CURRENCIES.contains(currency)) {
             throw PlatformOrganizationException.validation("Currency is not supported");
+        }
+        if (currency == null && (billingAmount != null || pendingAmount != null)) {
+            throw PlatformOrganizationException.validation("Choose a currency for the billing amounts");
         }
         return new OrganizationBilling(
                 b.billDate(),
                 billingEmail,
                 b.paidThroughDate(),
-                amount(b.billingAmountMinor(), "Billing amount"),
-                amount(b.pendingAmountMinor(), "Pending amount"),
+                billingAmount,
+                pendingAmount,
                 currency,
-                required(b.managerName(), 120, "Manager name is required"));
+                optional(b.managerName(), 120, "Manager name is too long"));
     }
 
     private static AdminContact validateContact(AdminContactInput input) {
@@ -393,9 +407,9 @@ public class PlatformOrganizationService {
                 email);
     }
 
-    private static long amount(Long value, String label) {
+    private static Long amount(Long value, String label) {
         if (value == null) {
-            throw PlatformOrganizationException.validation(label + " is required");
+            return null;
         }
         if (value < 0 || value > MAX_AMOUNT_MINOR) {
             throw PlatformOrganizationException.validation(label + " must be zero or more");

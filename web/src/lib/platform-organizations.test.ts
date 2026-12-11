@@ -97,6 +97,30 @@ describe("validateRegistration", () => {
     );
   });
 
+  it("accepts an empty billing section but needs a currency for amounts", () => {
+    const empty = validForm({
+      billDate: "",
+      billingEmail: "",
+      paidThroughDate: "",
+      billingAmount: "",
+      pendingAmount: "",
+      currency: "",
+      managerName: "",
+    });
+    expect(validateRegistration(empty)).toEqual({});
+    expect(buildCreatePayload(empty).billing).toEqual({
+      billDate: null,
+      billingEmail: null,
+      paidThroughDate: null,
+      billingAmountMinor: null,
+      pendingAmountMinor: null,
+      currency: null,
+      managerName: null,
+    });
+    expect(Object.keys(validateRegistration({ ...empty, billingAmount: "10" }))).toEqual(["currency"]);
+    expect(Object.keys(validateRegistration({ ...empty, billingEmail: "nope" }))).toEqual(["billingEmail"]);
+  });
+
   it("reserves the platform realm slug", () => {
     expect(validateRegistration(validForm({ slug: "loctell" })).slug).toMatch(/reserved/);
   });

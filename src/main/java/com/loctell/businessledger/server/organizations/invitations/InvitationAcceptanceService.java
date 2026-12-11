@@ -13,6 +13,7 @@ import com.loctell.businessledger.server.organizations.invitations.delivery.Invi
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationIdempotencyReplayRepository;
 import com.loctell.businessledger.server.organizations.invitations.persistence.OrganizationInvitationRepository;
 import com.loctell.businessledger.server.organizations.persistence.OrganizationMembershipRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -86,8 +87,13 @@ public class InvitationAcceptanceService {
                 artifacts.signatureCount(),
                 artifacts.label(),
                 artifacts.transports());
-        membershipRepository.insert(
-                locked.organizationId(), userId, locked.proposedOrgRole(), MembershipStatus.ACTIVE);
+        try {
+            membershipRepository.insert(
+                    locked.organizationId(), userId, locked.proposedOrgRole(), MembershipStatus.ACTIVE);
+        } catch (DataIntegrityViolationException ex) {
+            // The existing account's username is already used by another member of this organization (V27).
+            throw InvitationException.failed();
+        }
         if (invitationRepository.acceptPending(locked.id(), userId, Instant.now()).isEmpty()) {
             throw InvitationException.failed();
         }
