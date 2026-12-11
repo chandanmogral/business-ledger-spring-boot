@@ -1,10 +1,5 @@
-import { PhasePlaceholder } from "@/components/shell/PhasePlaceholder";
+import { SettingsPage } from "@/components/settings/SettingsPage";
 
 export default function MorePage() {
-  return (
-    <PhasePlaceholder
-      title="Settings"
-      detail="Session, passkey, and organization settings controls will expand in later phases."
-    />
-  );
+  return <SettingsPage />;
 }

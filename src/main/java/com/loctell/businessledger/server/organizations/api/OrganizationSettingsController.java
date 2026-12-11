@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.organizations.api;
 
+import com.loctell.businessledger.server.organizations.OrganizationConfigurationService;
 import com.loctell.businessledger.server.organizations.OrganizationSettingsService;
 import com.loctell.businessledger.server.organizations.OrganizationSettingsService.OrganizationTimezoneView;
 import com.loctell.businessledger.server.shared.security.CurrentUserProvider;
@@ -20,13 +21,33 @@ import java.util.UUID;
 public class OrganizationSettingsController {
 
     private final OrganizationSettingsService settingsService;
+    private final OrganizationConfigurationService configurationService;
     private final CurrentUserProvider currentUserProvider;
 
     public OrganizationSettingsController(
-            OrganizationSettingsService settingsService, CurrentUserProvider currentUserProvider) {
+            OrganizationSettingsService settingsService,
+            OrganizationConfigurationService configurationService,
+            CurrentUserProvider currentUserProvider) {
         this.settingsService = settingsService;
+        this.configurationService = configurationService;
         this.currentUserProvider = currentUserProvider;
     }
+
+    /** Organization configuration for the Settings page. Organization admins only. */
+    @GetMapping(path = "/configuration", produces = MediaType.APPLICATION_JSON_VALUE)
+    public OrganizationConfigurationService.ConfigurationView getConfiguration(@PathVariable UUID organizationId) {
+        return configurationService.get(currentUserProvider.requireUserId(), organizationId);
+    }
+
+    /** Changes the fields that are present. Organization admins only; every change is audited. */
+    @PatchMapping(path = "/configuration", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public OrganizationConfigurationService.ConfigurationView updateConfiguration(
+            @PathVariable UUID organizationId, @RequestBody UpdateConfigurationRequest body) {
+        return configurationService.update(
+                currentUserProvider.requireUserId(), organizationId, body.timezone(), body.ledgerLoggerEntryApprovalRequired());
+    }
+
+    public record UpdateConfigurationRequest(String timezone, Boolean ledgerLoggerEntryApprovalRequired) {}
 
     @GetMapping(path = "/timezone", produces = MediaType.APPLICATION_JSON_VALUE)
     public TimezoneResponse getTimezone(@PathVariable UUID organizationId) {

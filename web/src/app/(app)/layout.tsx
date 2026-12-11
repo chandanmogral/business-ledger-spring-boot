@@ -13,6 +13,8 @@ import {
   capabilitiesWhileScopePending,
 } from "@/lib/server/access-context";
 import { shouldForcePasswordChange } from "@/lib/auth/password-reminder";
+import { showPasskeyPrompt, showWalkthrough } from "@/lib/auth/onboarding";
+import { OnboardingFlow } from "@/components/onboarding/OnboardingFlow";
 
 function buildScopeQuery(scope: { organizationId: string | null; businessIds: string[] }): string {
   const params = new URLSearchParams();
@@ -71,6 +73,12 @@ export default async function AuthenticatedAppLayout({
       ? validated.effectiveCapabilities
       : capabilitiesWhileScopePending();
 
+  // Prompts after sign-in: passkey setup, then (organization admins, first time) a short walkthrough.
+  const onPasswordPage = pathname === "/account/password";
+  const isOrganizationAdmin = accessContext.organizations.some((org) => org.orgRole === "ORG_ADMIN");
+  const promptPasskey = !onPasswordPage && showPasskeyPrompt(view.onboarding);
+  const promptTour = !onPasswordPage && !platformOnly && showWalkthrough(view.onboarding, isOrganizationAdmin);
+
   return (
     <Suspense fallback={null}>
       <ShellScopeProvider
@@ -89,6 +97,13 @@ export default async function AuthenticatedAppLayout({
         }
       >
         {children}
+        {promptPasskey || promptTour ? (
+          <OnboardingFlow
+            passkey={promptPasskey}
+            tour={promptTour}
+            firstName={view.user.displayName.split(" ")[0] ?? ""}
+          />
+        ) : null}
       </ShellScopeProvider>
     </Suspense>
   );

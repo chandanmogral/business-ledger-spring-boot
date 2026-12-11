@@ -41,8 +41,23 @@ export type StoredCredentials = {
   refreshToken: string;
   passwordChangeRequired?: boolean;
   passwordReminderDismissed?: boolean;
+  /** "Not now" on the passkey prompt: hidden for the rest of this sign-in only. */
+  passkeyPromptSkipped?: boolean;
   realm?: "tenant" | "platform";
 };
+
+/** Onboarding prompts state: saved choices from the API plus skips for the current sign-in. */
+export type SessionOnboarding = {
+  tourCompleted: boolean;
+  passwordReminderMuted: boolean;
+  passkeyReminderMuted: boolean;
+  hasPasskey: boolean;
+  passkeyPromptSkipped: boolean;
+};
+
+export type SessionFlagPatch = Partial<
+  Pick<StoredCredentials, "passwordReminderDismissed" | "passkeyPromptSkipped">
+>;
 
 export type SafeSessionView =
   | {
@@ -64,6 +79,7 @@ export type SafeSessionView =
       sessionId: string;
       passwordChangeRequired?: boolean;
       passwordReminderDismissed?: boolean;
+      onboarding?: SessionOnboarding;
       realm?: "tenant" | "platform";
     };
 
@@ -162,11 +178,27 @@ export async function replaceBffSessionCredentials(
 }
 
 export async function dismissPasswordReminder(sessionId: string, credentials: StoredCredentials): Promise<void> {
-  const next: StoredCredentials = {
-    ...credentials,
-    passwordReminderDismissed: true,
-  };
+  await updateSessionFlags(sessionId, credentials, { passwordReminderDismissed: true });
+}
+
+/** Records per-sign-in prompt choices (skips) in the encrypted session credentials. */
+export async function updateSessionFlags(
+  sessionId: string,
+  credentials: StoredCredentials,
+  patch: SessionFlagPatch,
+): Promise<void> {
+  const next: StoredCredentials = { ...credentials, ...patch };
   await updateBffSessionCredentials(sessionId, encryptCredentials(next), getBffServerConfig().sessionEncryptionKeyId);
+}
+
+export function sessionOnboarding(me: SpringMeResponse, credentials: StoredCredentials): SessionOnboarding {
+  return {
+    tourCompleted: me.onboarding?.tourCompleted === true,
+    passwordReminderMuted: me.onboarding?.passwordReminderMuted === true,
+    passkeyReminderMuted: me.onboarding?.passkeyReminderMuted === true,
+    hasPasskey: me.onboarding?.hasPasskey === true,
+    passkeyPromptSkipped: credentials.passkeyPromptSkipped === true,
+  };
 }
 
 export async function loadSessionByCookieToken(sessionToken: string): Promise<BffSessionRow | null> {
@@ -225,6 +257,7 @@ export async function resolveSessionView(
       sessionId: refreshedRow.id,
       passwordChangeRequired: credentials.passwordChangeRequired === true,
       passwordReminderDismissed: credentials.passwordReminderDismissed === true,
+      onboarding: sessionOnboarding(me, credentials),
       realm: credentials.realm === "platform" ? "platform" : "tenant",
     },
   };
@@ -273,6 +306,7 @@ async function ensureFreshAccessToken(
       refreshToken: rotated.refreshToken,
       passwordChangeRequired: current.passwordChangeRequired,
       passwordReminderDismissed: current.passwordReminderDismissed,
+      passkeyPromptSkipped: current.passkeyPromptSkipped,
       realm: current.realm,
     };
     await updateBffSessionCredentials(

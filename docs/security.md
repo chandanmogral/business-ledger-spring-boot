@@ -147,3 +147,8 @@ The Flutter passkey button stays gated until a real domain is configured and the
 ## Deferred
 
 Organization provisioning API (Phase 3), ledger CRUD, accounting, reports, hosted deployment hardening.
+## Settings
+
+Every signed-in user (tenant or platform) manages only their own account on the Settings page: name, phones and postal address through `GET`/`PUT /api/v1/me/profile` (audited as `ACCOUNT_PROFILE_UPDATED`); sign-in email and username are read-only there because they decide how the account signs in. Passkeys are listed, renamed and removed through `/api/v1/auth/passkeys`; removal needs a fresh assertion from the passkey being removed, and the last passkey cannot be removed. Password changes accept the current password or a fresh passkey assertion and revoke the account's other sessions. Reminder preferences are account-level only.
+
+Organization configuration (`GET`/`PATCH /api/v1/organizations/{id}/settings/configuration`, V29 `organization_configuration`) is organization-admin only at the BFF and the API; members never receive it. It holds the organization timezone and `ledgerLoggerEntryApprovalRequired`. Each change is audited (`ORGANIZATION_TIMEZONE_UPDATED`, `ORGANIZATION_ENTRY_APPROVAL_UPDATED`). The approval flag is stored but not yet enforced by the posting path; the response reports `entryApprovalEnforced: false` until it is. The BFF forwards only allowlisted fields for every settings write and rejects anything else.

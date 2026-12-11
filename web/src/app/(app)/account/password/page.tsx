@@ -46,12 +46,9 @@ export default function PasswordChangePage() {
 
   return (
     <section className={styles.page} aria-labelledby="password-heading">
-      <h1 id="password-heading">Change password</h1>
-      <p>
-        Change the initial password before continuing, or skip for this sign-in only. Skip does not clear the
-        requirement. The reminder returns on the next sign-in. Later changes accept the current password or a passkey
-        already registered to this account. There is no email reset.
-      </p>
+      <div className={styles.icon} aria-hidden="true">🔒</div>
+      <h1 id="password-heading">Choose your own password</h1>
+      <p className={styles.lead}>You signed in with a temporary password. Replace it with one only you know.</p>
       <form className={styles.form} onSubmit={(event) => void onSubmit(event)}>
         <label>
           Current password
@@ -60,20 +57,48 @@ export default function PasswordChangePage() {
         <label>
           New password
           <input type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+          <small>At least 12 characters.</small>
         </label>
+        {message ? <p className={styles.message} role="status">{message}</p> : null}
         <button type="submit" disabled={working}>
           {working ? "Saving…" : "Save password"}
         </button>
-        {message ? <p role="status">{message}</p> : null}
       </form>
-      <button type="button" className={styles.secondary} disabled={working} onClick={() => void onPasskeyChange()}>
-        Confirm with passkey instead
-      </button>
-      <button type="button" className={styles.secondary} disabled={working} onClick={() => void onSkip()}>
-        Skip for now
+      <div className={styles.alternatives}>
+        <button type="button" className={styles.secondary} disabled={working} onClick={() => void onPasskeyChange()}>
+          Confirm with passkey instead
+        </button>
+        <button type="button" className={styles.secondary} disabled={working} onClick={() => void onSkip()}>
+          Not now
+        </button>
+      </div>
+      <button type="button" className={styles.link} disabled={working} onClick={() => void onMute()}>
+        Don’t remind me again
       </button>
     </section>
   );
+
+  async function onMute() {
+    const csrf = getCsrfToken();
+    if (!csrf) {
+      setMessage("Refresh the page and try again.");
+      return;
+    }
+    setWorking(true);
+    const response = await fetch("/api/bff/onboarding", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ action: "mutePassword" }),
+    });
+    if (!response.ok) {
+      setWorking(false);
+      setMessage("Could not save that choice. Try again.");
+      return;
+    }
+    router.replace("/");
+    router.refresh();
+  }
 
   async function onSkip() {
     const csrf = getCsrfToken();

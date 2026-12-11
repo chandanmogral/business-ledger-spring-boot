@@ -97,6 +97,22 @@ public class AppUserRepository {
                 .update();
     }
 
+    public Optional<String> findLoginUsername(UUID userId) {
+        return jdbc.sql("SELECT login_username FROM app.app_user WHERE id = :id")
+                .param("id", userId)
+                .query((rs, rowNum) -> rs.getString("login_username"))
+                .optional()
+                .filter(java.util.Objects::nonNull);
+    }
+
+    /** Changes only the display name, which follows the profile's first and last name. */
+    public void updateDisplayName(UUID userId, String displayName) {
+        jdbc.sql("UPDATE app.app_user SET display_name = :displayName, updated_at = NOW() WHERE id = :id")
+                .param("displayName", displayName)
+                .param("id", userId)
+                .update();
+    }
+
     /** Changes the sign-in email (stored lowercase) and display name. The username is never changed here. */
     public void updateEmailAndDisplayName(UUID userId, String loginEmail, String displayName) {
         jdbc.sql(

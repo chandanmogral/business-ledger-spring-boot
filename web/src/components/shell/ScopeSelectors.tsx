@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { toggleBusinessSelection } from "./business-toggle";
 import styles from "./ScopeSelectors.module.css";
 
 export type ScopeOrgOption = {
@@ -24,6 +24,10 @@ type ScopeSelectorsProps = {
   onBusinessChange: (businessIds: string[]) => void;
 };
 
+/**
+ * Organization picker plus business chips. "All businesses" shows every business; each business chip toggles on
+ * and off, so several can be selected with one click each. Selection only narrows the view; it never grants access.
+ */
 export function ScopeSelectors({
   organizations,
   businesses,
@@ -33,66 +37,11 @@ export function ScopeSelectors({
   onOrganizationChange,
   onBusinessChange,
 }: ScopeSelectorsProps) {
-  const [multiError, setMultiError] = useState<string | null>(null);
   const orgValue = organizationId ?? "";
-  const allowedIds = new Set(businesses.map((business) => business.businessId));
-  const selectedIds = businessIds.filter((id) => allowedIds.has(id));
-  const singleId = selectedIds.length === 1 ? selectedIds[0] : null;
+  const allIds = businesses.map((business) => business.businessId);
+  const selectedIds = businessIds.filter((id) => allIds.includes(id));
   const allSelected = selectedIds.length === 0;
-  const multiSelected = selectedIds.length > 1;
-  const options = ["all", ...businesses.map((business) => business.businessId)];
-
-  function selectSingle(choice: string) {
-    setMultiError(null);
-    if (choice === "all") {
-      onBusinessChange([]);
-      return;
-    }
-    if (!allowedIds.has(choice)) {
-      return;
-    }
-    onBusinessChange([choice]);
-  }
-
-  function onRadioKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const current = singleId ?? "all";
-    const index = Math.max(0, options.indexOf(current));
-    let next = index;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      next = (index + 1) % options.length;
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      next = (index - 1 + options.length) % options.length;
-    } else if (event.key === "Home") {
-      next = 0;
-    } else if (event.key === "End") {
-      next = options.length - 1;
-    } else {
-      return;
-    }
-    event.preventDefault();
-    const button = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next];
-    selectSingle(options[next] ?? "all");
-    button?.focus();
-  }
-
-  function onApplyMultiple(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const selected = new FormData(event.currentTarget)
-      .getAll("businessId")
-      .map(String)
-      .filter((id) => allowedIds.has(id));
-    if (selected.length === businesses.length) {
-      setMultiError(null);
-      onBusinessChange([]);
-      return;
-    }
-    if (selected.length < 2) {
-      setMultiError("Choose at least two businesses, or use the row above for one business or all businesses.");
-      return;
-    }
-    setMultiError(null);
-    onBusinessChange(selected);
-  }
+  const selectedNames = businesses.filter((business) => selectedIds.includes(business.businessId)).map((b) => b.name);
 
   return (
     <div className={styles.wrap}>
@@ -125,83 +74,42 @@ export function ScopeSelectors({
             <span className={styles.businessLabel} id="business-scope-label">
               Business
             </span>
-          <div
-            className={styles.segment}
-            role="radiogroup"
-            aria-labelledby="business-scope-label"
-            aria-describedby={multiSelected ? "business-scope-multi" : undefined}
-            onKeyDown={onRadioKeyDown}
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={allSelected}
-              tabIndex={allSelected || multiSelected ? 0 : -1}
-              className={styles.option}
-              disabled={disabled}
-              onClick={() => selectSingle("all")}
+            <div
+              className={styles.segment}
+              role="group"
+              aria-labelledby="business-scope-label"
+              aria-describedby="business-scope-help"
             >
-              All businesses
-            </button>
-            {businesses.map((business) => {
-              const checked = singleId === business.businessId;
-              return (
+              <button
+                type="button"
+                aria-pressed={allSelected}
+                className={styles.option}
+                disabled={disabled}
+                onClick={() => onBusinessChange([])}
+              >
+                All businesses
+              </button>
+              {businesses.map((business) => (
                 <button
                   key={business.businessId}
                   type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  tabIndex={checked ? 0 : -1}
+                  aria-pressed={selectedIds.includes(business.businessId)}
                   className={styles.option}
                   disabled={disabled}
-                  onClick={() => selectSingle(business.businessId)}
+                  onClick={() => onBusinessChange(toggleBusinessSelection(selectedIds, business.businessId, allIds))}
                 >
                   {business.name}
                 </button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+            <span id="business-scope-help" className="bl-sr-only">
+              Select one or more businesses; select a business again to remove it.
+            </span>
+            <span className="bl-sr-only" role="status">
+              {allSelected ? "Showing all businesses." : `Showing ${selectedNames.join(", ")}.`}
+            </span>
           </div>
         )}
-        {multiSelected ? (
-          <p id="business-scope-multi" className={styles.multiStatus} role="status">
-            {selectedIds.length} businesses selected. All businesses means every business you can access.
-          </p>
-        ) : null}
-        {businesses.length > 2 ? (
-          <details className={styles.multi}>
-            <summary className={multiSelected ? styles.summaryActive : undefined}>Select multiple businesses</summary>
-            <form className={styles.multiForm} key={selectedIds.join("|")} onSubmit={onApplyMultiple}>
-              <p className={styles.multiHelp}>
-                Choose two or more businesses you can access. This limits the current view. It does not grant access to
-                any other business.
-              </p>
-              <ul className={styles.multiList}>
-                {businesses.map((business) => (
-                  <li key={business.businessId}>
-                    <label className={styles.check}>
-                      <input
-                        type="checkbox"
-                        name="businessId"
-                        value={business.businessId}
-                        defaultChecked={selectedIds.includes(business.businessId)}
-                      />
-                      <span>{business.name}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-              {multiError ? (
-                <p className={styles.multiError} role="alert">
-                  {multiError}
-                </p>
-              ) : null}
-              <button type="submit" className={styles.apply} disabled={disabled}>
-                Apply businesses
-              </button>
-            </form>
-          </details>
-        ) : null}
       </div>
     </div>
   );

@@ -22,6 +22,15 @@ export type SpringMeResponse = {
     slug: string;
     role: string;
   }>;
+  /** Missing on an older API; treat as nothing chosen yet. */
+  onboarding?: SpringOnboarding;
+};
+
+export type SpringOnboarding = {
+  tourCompleted: boolean;
+  passwordReminderMuted: boolean;
+  passkeyReminderMuted: boolean;
+  hasPasskey: boolean;
 };
 
 async function springFetch<T>(
@@ -208,6 +217,47 @@ export function springMe(accessToken: string): Promise<SpringMeResponse> {
   return springFetch<SpringMeResponse>("/api/v1/me", {
     method: "GET",
     accessToken,
+  });
+}
+
+export function springUpdateOnboarding(
+  accessToken: string,
+  body: { tourCompleted?: boolean; passwordReminderMuted?: boolean; passkeyReminderMuted?: boolean },
+): Promise<SpringOnboarding> {
+  return springFetch<SpringOnboarding>("/api/v1/me/onboarding", {
+    method: "POST",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Starts adding a passkey to the signed-in account. */
+export function springPasskeyRegisterOptions(
+  accessToken: string,
+  browserOrigin: string,
+  label?: string,
+): Promise<{ challengeId: string; publicKey: Record<string, unknown> }> {
+  return springFetch("/api/v1/auth/passkey/register/options", {
+    method: "POST",
+    accessToken,
+    browserOrigin,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(label ? { label } : {}),
+  });
+}
+
+export function springPasskeyRegisterVerify(
+  accessToken: string,
+  browserOrigin: string,
+  body: { challengeId: string; attestation: unknown },
+): Promise<{ status: string }> {
+  return springFetch("/api/v1/auth/passkey/register/verify", {
+    method: "POST",
+    accessToken,
+    browserOrigin,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

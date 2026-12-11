@@ -3,8 +3,13 @@ export const PASSWORD_REMINDER_STORAGE_KEY = "bl.passwordReminder.dismissedSessi
 export function shouldForcePasswordChange(view: {
   passwordChangeRequired?: boolean;
   passwordReminderDismissed?: boolean;
+  onboarding?: { passwordReminderMuted?: boolean };
 }): boolean {
-  return view.passwordChangeRequired === true && view.passwordReminderDismissed !== true;
+  return (
+    view.passwordChangeRequired === true &&
+    view.passwordReminderDismissed !== true &&
+    view.onboarding?.passwordReminderMuted !== true
+  );
 }
 
 export function rememberPasswordReminderSkipped(storage: Storage, sessionId: string): void {
