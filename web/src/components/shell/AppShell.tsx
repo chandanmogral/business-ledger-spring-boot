@@ -7,11 +7,12 @@ import styles from "./AppShell.module.css";
 type AppShellProps = {
   children: ReactNode;
   account?: ReactNode;
+  notifications?: ReactNode;
   scopeBar?: ReactNode;
   navItems: Array<ShellNavItem & { active?: boolean }>;
 };
 
-export function AppShell({ children, account, scopeBar, navItems }: AppShellProps) {
+export function AppShell({ children, account, notifications, scopeBar, navItems }: AppShellProps) {
   const primary = navItems.filter((item) => item.group !== "secondary");
   const secondary = navItems.filter((item) => item.group === "secondary");
 
@@ -27,7 +28,10 @@ export function AppShell({ children, account, scopeBar, navItems }: AppShellProp
           </span>
           <p className={styles.brandTitle}>Business Ledger</p>
         </div>
-        <div className={styles.headerActions}>{account}</div>
+        <div className={styles.headerActions}>
+          {notifications}
+          {account}
+        </div>
       </header>
 
       {scopeBar ? <div className={styles.scopeBar}>{scopeBar}</div> : null}

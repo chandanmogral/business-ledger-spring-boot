@@ -70,3 +70,10 @@
     display: none;
   }
 }
+
+/* Phones: the notification bell needs the room; the initials avatar still shows who is signed in. */
+@media (max-width: 480px) {
+  .identity {
+    display: none;
+  }
+}

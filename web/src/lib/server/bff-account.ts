@@ -127,6 +127,39 @@ export function sanitizeOrganizationConfigurationBody(raw: unknown) {
   return body && Object.keys(body).length > 0 ? body : null;
 }
 
+/** Known notification types (ADR-0005). Anything else is refused before reaching Spring. */
+export const NOTIFICATION_TYPES = [
+  "ENTRY_APPROVAL_REQUESTED",
+  "ENTRY_APPROVED",
+  "ENTRY_REJECTED",
+  "ENTRY_CHANGES_REQUESTED",
+  "MEMBER_JOINED",
+] as const;
+
+/** `{ enabled?: boolean, types?: { TYPE: boolean } }`, with at least one change. */
+export function sanitizeNotificationSettingsBody(
+  raw: unknown,
+): { enabled?: boolean; types?: Record<string, boolean> } | null {
+  if (!isPlainObject(raw) || Object.keys(raw).some((key) => key !== "enabled" && key !== "types")) {
+    return null;
+  }
+  const body: { enabled?: boolean; types?: Record<string, boolean> } = {};
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== "boolean") return null;
+    body.enabled = raw.enabled;
+  }
+  if (raw.types !== undefined) {
+    if (!isPlainObject(raw.types)) return null;
+    const types: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(raw.types)) {
+      if (!(NOTIFICATION_TYPES as readonly string[]).includes(key) || typeof value !== "boolean") return null;
+      types[key] = value;
+    }
+    if (Object.keys(types).length > 0) body.types = types;
+  }
+  return Object.keys(body).length > 0 ? body : null;
+}
+
 export function sanitizePasskeyRenameBody(raw: unknown): { label: string } | null {
   const body = allowlist(raw, { label: "string" });
   const label = typeof body?.label === "string" ? body.label.trim() : "";

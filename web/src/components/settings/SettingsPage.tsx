@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { AccountSection, type AccountView } from "./AccountSection";
 import { ConfigurationSection } from "./ConfigurationSection";
+import { NotificationsSection } from "./NotificationsSection";
 import { OrganizationSection } from "./OrganizationSection";
 import { PreferencesSection } from "./PreferencesSection";
 import { SecuritySection } from "./SecuritySection";
@@ -182,6 +183,9 @@ export function SettingsPage() {
               ) : null}
               {isOrganizationAdmin && scopedOrganization ? (
                 <ConfigurationSection key={`cfg-${scopedOrganization.organizationId}`} organizationId={scopedOrganization.organizationId} />
+              ) : null}
+              {isOrganizationAdmin && scopedOrganization ? (
+                <NotificationsSection key={`ntf-${scopedOrganization.organizationId}`} organizationId={scopedOrganization.organizationId} />
               ) : null}
             </>
           ) : null}

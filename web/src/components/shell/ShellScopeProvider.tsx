@@ -6,6 +6,7 @@ import type { SafeAccessContext, ScopeSelection } from "@/lib/access-context-sha
 import { capabilitiesWhileScopePending } from "@/lib/access-context-shared";
 import { minimalNavigationCapabilities } from "@/lib/scope-capabilities";
 import { AppShell } from "./AppShell";
+import { NotificationBell } from "./NotificationBell";
 import { ScopeSelectors } from "./ScopeSelectors";
 import { navItemsForCapabilities } from "./nav-capabilities";
 
@@ -145,6 +146,9 @@ export function ShellScopeProvider({
     <ShellScopeContext.Provider value={value}>
       <AppShell
         account={account}
+        notifications={
+          <NotificationBell key={scope.organizationId ?? "none"} organizationId={scope.organizationId} scopeStatus={scopeStatus} />
+        }
         navItems={navItems}
         scopeBar={
           <>

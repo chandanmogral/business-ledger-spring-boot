@@ -67,6 +67,7 @@ public class EntryApprovalService {
     private final LedgerRepository ledgerRepository;
     private final LedgerEventPoster eventPoster;
     private final AuditEventRepository auditEventRepository;
+    private final ApprovalNotifier notifier;
 
     public EntryApprovalService(
             AuthorizationService authorizationService,
@@ -78,7 +79,8 @@ public class EntryApprovalService {
             EntrySubmissionRepository submissionRepository,
             LedgerRepository ledgerRepository,
             LedgerEventPoster eventPoster,
-            AuditEventRepository auditEventRepository) {
+            AuditEventRepository auditEventRepository,
+            ApprovalNotifier notifier) {
         this.authorizationService = authorizationService;
         this.membershipRepository = membershipRepository;
         this.assignmentRepository = assignmentRepository;
@@ -89,6 +91,7 @@ public class EntryApprovalService {
         this.ledgerRepository = ledgerRepository;
         this.eventPoster = eventPoster;
         this.auditEventRepository = auditEventRepository;
+        this.notifier = notifier;
     }
 
     // ------------------------------------------------------------------ posting gate
@@ -189,7 +192,9 @@ public class EntryApprovalService {
                 "ledger_entry_submission",
                 submissionId.toString(),
                 "ledgerId=" + ledger.id());
-        return requireView(callerId, organizationId, submissionId);
+        SubmissionView submitted = requireView(callerId, organizationId, submissionId);
+        notifier.approvalRequested(organizationId, callerId, submitted, false);
+        return submitted;
     }
 
     // ------------------------------------------------------------------ decisions
@@ -238,6 +243,9 @@ public class EntryApprovalService {
                 row.approverSource(), row.quorum(), row.orgAdminRequired(), row.orgAdminOverride(), pool, approvals);
         if (outcome.approved()) {
             postApproved(callerId, organizationId, row);
+            SubmissionView approved = requireView(callerId, organizationId, row.id());
+            notifier.approved(organizationId, callerId, approved);
+            return approved;
         }
         return requireView(callerId, organizationId, row.id());
     }
@@ -278,7 +286,9 @@ public class EntryApprovalService {
         auditEventRepository.recordWithDetail(
                 callerId, organizationId, "LEDGER_ENTRY_REJECTED", "ledger_entry_submission",
                 row.id().toString(), "reason", reason);
-        return requireView(callerId, organizationId, row.id());
+        SubmissionView rejected = requireView(callerId, organizationId, row.id());
+        notifier.rejected(organizationId, callerId, rejected);
+        return rejected;
     }
 
     /** The submitter takes back an entry that is still waiting or was sent back to them. */
@@ -336,7 +346,9 @@ public class EntryApprovalService {
         auditEventRepository.recordWithDetail(
                 callerId, organizationId, "LEDGER_ENTRY_CHANGES_REQUESTED", "ledger_entry_submission",
                 row.id().toString(), "comment", comment);
-        return requireView(callerId, organizationId, row.id());
+        SubmissionView sentBack = requireView(callerId, organizationId, row.id());
+        notifier.changesRequested(organizationId, callerId, sentBack);
+        return sentBack;
     }
 
     /**
@@ -441,7 +453,9 @@ public class EntryApprovalService {
         auditEventRepository.record(
                 callerId, organizationId, "LEDGER_ENTRY_RESUBMITTED", "ledger_entry_submission",
                 row.id().toString(), "revision=" + (row.revision() + 1));
-        return requireView(callerId, organizationId, row.id());
+        SubmissionView resent = requireView(callerId, organizationId, row.id());
+        notifier.approvalRequested(organizationId, callerId, resent, true);
+        return resent;
     }
 
     /** What the submitter changed, in plain words, e.g. "Amount ₹1,500.00 → ₹1,650.00". Null when nothing changed. */

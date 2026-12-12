@@ -16,6 +16,9 @@ import com.loctell.businessledger.server.identity.persistence.UserProfileReposit
 import com.loctell.businessledger.server.identity.session.JwtTokenService;
 import com.loctell.businessledger.server.ledger.LedgerValidationException;
 import com.loctell.businessledger.server.ledgers.persistence.LedgerRepository;
+import com.loctell.businessledger.server.notification.NotificationService;
+import com.loctell.businessledger.server.notification.domain.NotificationType;
+import com.loctell.businessledger.server.notification.persistence.NotificationRepository;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import com.loctell.businessledger.server.organizations.domain.MembershipStatus;
 import com.loctell.businessledger.server.organizations.domain.OrgRole;
@@ -54,6 +57,7 @@ public class OrganizationUserService {
     private final AdminWriteIdempotencyGuard idempotencyGuard;
     private final JwtTokenService jwtTokenService;
     private final JdbcClient jdbc;
+    private final NotificationService notificationService;
 
     public OrganizationUserService(
             AuthorizationService authorizationService,
@@ -69,7 +73,8 @@ public class OrganizationUserService {
             AuditEventRepository auditEventRepository,
             AdminWriteIdempotencyGuard idempotencyGuard,
             JwtTokenService jwtTokenService,
-            JdbcClient jdbc) {
+            JdbcClient jdbc,
+            NotificationService notificationService) {
         this.authorizationService = authorizationService;
         this.appUserRepository = appUserRepository;
         this.userProfileRepository = userProfileRepository;
@@ -84,6 +89,7 @@ public class OrganizationUserService {
         this.idempotencyGuard = idempotencyGuard;
         this.jwtTokenService = jwtTokenService;
         this.jdbc = jdbc;
+        this.notificationService = notificationService;
     }
 
     public List<DirectoryUser> list(UUID callerId, UUID organizationId) {
@@ -182,6 +188,18 @@ public class OrganizationUserService {
                 "app_user",
                 userId.toString(),
                 "assignments=" + assignments.size());
+        notificationService.publishToOrganizationAdmins(
+                organizationId,
+                callerId,
+                NotificationType.MEMBER_JOINED,
+                new NotificationRepository.Content(
+                        validated.firstName() + " " + validated.lastName() + " was added to the organization",
+                        appUserRepository.findById(callerId)
+                                .map(admin -> "Added by " + admin.displayName())
+                                .orElse(null),
+                        "/admin",
+                        null,
+                        userId));
         UUID resultId =
                 idempotencyGuard.registerOrReplay(
                         organizationId, idempotencyKey, AdminWriteOperation.PROVISION_USER, digest, userId);

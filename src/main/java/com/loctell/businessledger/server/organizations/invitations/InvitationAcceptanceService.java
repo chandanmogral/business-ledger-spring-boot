@@ -8,7 +8,10 @@ import com.loctell.businessledger.server.identity.session.SessionTokenService;
 import com.loctell.businessledger.server.identity.webauthn.WebAuthnPasskeyService;
 import com.loctell.businessledger.server.organizations.domain.MembershipStatus;
 import com.loctell.businessledger.server.organizations.invitations.domain.OrganizationInvitation;
+import com.loctell.businessledger.server.notification.NotificationService;
+import com.loctell.businessledger.server.notification.domain.NotificationType;
 import com.loctell.businessledger.server.notification.persistence.NotificationOutboxRepository;
+import com.loctell.businessledger.server.notification.persistence.NotificationRepository;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationDeliverySecretRepository;
 import com.loctell.businessledger.server.organizations.invitations.delivery.InvitationIdempotencyReplayRepository;
 import com.loctell.businessledger.server.organizations.invitations.persistence.OrganizationInvitationRepository;
@@ -32,6 +35,7 @@ public class InvitationAcceptanceService {
     private final InvitationDeliverySecretRepository deliverySecretRepository;
     private final InvitationIdempotencyReplayRepository replayRepository;
     private final NotificationOutboxRepository outboxRepository;
+    private final NotificationService notificationService;
 
     public InvitationAcceptanceService(
             OrganizationInvitationRepository invitationRepository,
@@ -42,7 +46,8 @@ public class InvitationAcceptanceService {
             AuditEventRepository auditEventRepository,
             InvitationDeliverySecretRepository deliverySecretRepository,
             InvitationIdempotencyReplayRepository replayRepository,
-            NotificationOutboxRepository outboxRepository) {
+            NotificationOutboxRepository outboxRepository,
+            NotificationService notificationService) {
         this.invitationRepository = invitationRepository;
         this.appUserRepository = appUserRepository;
         this.membershipRepository = membershipRepository;
@@ -52,6 +57,7 @@ public class InvitationAcceptanceService {
         this.deliverySecretRepository = deliverySecretRepository;
         this.replayRepository = replayRepository;
         this.outboxRepository = outboxRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -105,6 +111,19 @@ public class InvitationAcceptanceService {
                 locked.id().toString(),
                 null);
         auditEventRepository.record(userId, null, "PASSKEY_REGISTERED", "app_user", userId.toString(), null);
+        String joinedName = appUserRepository.findById(userId).map(user -> user.displayName()).orElse(null);
+        notificationService.publishToOrganizationAdmins(
+                locked.organizationId(),
+                userId,
+                NotificationType.MEMBER_JOINED,
+                new NotificationRepository.Content(
+                        (joinedName == null || joinedName.isBlank() ? "Someone" : joinedName) + " joined the organization",
+                        "Accepted an invitation as " + (locked.proposedOrgRole().name().equals("ORG_ADMIN")
+                                ? "organization admin"
+                                : "member"),
+                        "/admin",
+                        null,
+                        userId));
         deliverySecretRepository.deleteByInvitationId(locked.id());
         replayRepository.deleteByInvitationId(locked.id());
         outboxRepository.cancelPendingInvitation(locked.id(), "invitation accepted");

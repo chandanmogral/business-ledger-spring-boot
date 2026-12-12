@@ -124,6 +124,15 @@ export function EntryEventIcon({ eventType }: { eventType: string }) {
   );
 }
 
+export function BellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none">
+      <path d="M6 9.5a6 6 0 0 1 12 0c0 4.2 1.6 6 2.5 6.8H3.5C4.4 15.5 6 13.7 6 9.5Z" {...stroke} />
+      <path d="M10 19.5a2.1 2.1 0 0 0 4 0" {...stroke} />
+    </svg>
+  );
+}
+
 export function LedgerMark() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none">

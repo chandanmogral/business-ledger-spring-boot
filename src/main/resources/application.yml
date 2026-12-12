@@ -91,6 +91,10 @@ business-ledger:
         delivery-v1: ${INVITATION_DELIVERY_ENCRYPTION_KEY_V1:}
       processing-lease-seconds: ${INVITATION_OUTBOX_LEASE_SECONDS:300}
       auto-dispatch-after-commit: true
+  # In-app notifications (ADR-0005). Organizations switch them on in Settings → Configuration.
+  notifications:
+    retention-days: ${NOTIFICATION_RETENTION_DAYS:90}
+    retention-interval-ms: ${NOTIFICATION_RETENTION_INTERVAL_MS:3600000}
 
 logging:
   pattern:
