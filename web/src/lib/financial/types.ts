@@ -46,6 +46,8 @@ export type LedgerEntryDetail = LedgerHistoryEntry & {
   lines: Array<{
     lineNumber: number;
     accountId: string;
+    accountCode: string | null;
+    accountName: string | null;
     debitPaise: PaiseString;
     creditPaise: PaiseString;
   }>;

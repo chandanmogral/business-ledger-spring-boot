@@ -586,6 +586,19 @@ public class EntryApprovalService {
         return views(viewer, organizationId, rows);
     }
 
+    /**
+     * The approval thread behind a posted entry: who sent it, any send-backs, reviews and the final approval. Empty
+     * when the entry was posted directly, or when the caller may read the ledger but not its approval history.
+     */
+    public Optional<SubmissionView> forJournalEntry(UUID callerId, UUID organizationId, UUID ledgerId, UUID entryId) {
+        authorizationService.requireLedgerRead(callerId, organizationId, ledgerId);
+        Viewer viewer = viewer(callerId, organizationId);
+        return submissionRepository
+                .findByJournalEntry(organizationId, entryId)
+                .filter(row -> row.ledgerId().equals(ledgerId))
+                .flatMap(row -> views(viewer, organizationId, List.of(row)).stream().findFirst());
+    }
+
     /** For the idempotency status lookup: the submission stored under this key, if the caller may see it. */
     public Optional<SubmissionView> findByIdempotencyKey(UUID callerId, UUID organizationId, String idempotencyKey) {
         Viewer viewer = viewer(callerId, organizationId);

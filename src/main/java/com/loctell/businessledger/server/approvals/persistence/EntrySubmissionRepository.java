@@ -121,6 +121,15 @@ public class EntrySubmissionRepository {
                 .optional();
     }
 
+    /** The approved submission that posted this journal entry, if the entry went through approval. */
+    public Optional<SubmissionRow> findByJournalEntry(UUID organizationId, UUID journalEntryId) {
+        return jdbc.sql(SELECT + " WHERE s.organization_id = :org AND s.journal_entry_id = :entry")
+                .param("org", organizationId)
+                .param("entry", journalEntryId)
+                .query(this::map)
+                .optional();
+    }
+
     /** Locks the submission row for the rest of the transaction, then reads it. */
     public Optional<SubmissionRow> lockById(UUID organizationId, UUID submissionId) {
         boolean exists = jdbc.sql(

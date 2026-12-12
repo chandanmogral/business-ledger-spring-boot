@@ -105,6 +105,8 @@ export function normalizeEntryDetail(payload: {
   lines: Array<{
     lineNumber: number;
     accountId: string;
+    accountCode?: string | null;
+    accountName?: string | null;
     debitPaise: string | number;
     creditPaise: string | number;
   }>;
@@ -117,6 +119,8 @@ export function normalizeEntryDetail(payload: {
     lines: payload.lines.map((line) => ({
       lineNumber: line.lineNumber,
       accountId: line.accountId,
+      accountCode: line.accountCode ?? null,
+      accountName: line.accountName ?? null,
       debitPaise: paiseToJsonString(line.debitPaise),
       creditPaise: paiseToJsonString(line.creditPaise),
     })),

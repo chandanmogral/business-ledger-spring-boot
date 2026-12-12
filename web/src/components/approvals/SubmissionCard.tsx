@@ -10,7 +10,6 @@ import {
   type SubmissionAction,
 } from "@/lib/client/approvals-client";
 import {
-  ACTIVITY_LABELS,
   describeRule,
   latestChangeRequest,
   progressSummary,
@@ -22,6 +21,7 @@ import { eventChoiceLabel } from "@/lib/financial/event-types";
 import { rupeesToPaise } from "@/lib/financial/rupees-to-paise";
 import { paiseToBigInt } from "@/lib/money";
 import { MoneyText } from "@/components/financial/MoneyText";
+import { ApprovalTimeline } from "./ApprovalTimeline";
 import styles from "./Approvals.module.css";
 
 function formatWhen(iso: string | null): string {
@@ -458,19 +458,7 @@ export function SubmissionCard({ submission, scope, onChanged, defaultOpen = fal
           ) : null}
           <div>
             <p className={styles.meta}>Activity</p>
-            <ol className={styles.trail}>
-              {s.activity.map((step, index) => (
-                <li key={`${step.kind}-${step.userId}-${step.at}-${index}`}>
-                  <span>
-                    <strong>{step.displayName ?? "Team member"}</strong> {ACTIVITY_LABELS[step.kind]}
-                    {s.revision > 1 ? <span className={styles.meta}> · version {step.revision}</span> : null}
-                  </span>
-                  <span className={styles.meta}>{formatWhen(step.at)}</span>
-                  {step.changeSummary ? <span>Changed: {step.changeSummary}</span> : null}
-                  {step.note ? <span>“{step.note}”</span> : null}
-                </li>
-              ))}
-            </ol>
+            <ApprovalTimeline steps={s.activity} showVersions={s.revision > 1} />
           </div>
         </div>
       ) : null}

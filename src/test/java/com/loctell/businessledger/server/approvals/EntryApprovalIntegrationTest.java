@@ -114,6 +114,21 @@ class EntryApprovalIntegrationTest extends PostgresIntegrationSupport {
         var entry = journalEntryRepository.findByOrganizationAndId(org, approved.journalEntryId()).orElseThrow();
         assertThat(entry.createdByUserId()).isEqualTo(logger);
         assertThat(entry.postedByUserId()).isEqualTo(shopAdmin);
+        // The posted entry links back to its approval thread, for the submitter and approvers.
+        assertThat(approvalService.forJournalEntry(logger, org, shopLedger, entry.id()))
+                .hasValueSatisfying(thread -> {
+                    assertThat(thread.id()).isEqualTo(held.id());
+                    assertThat(thread.activity()).extracting(EntryApprovalService.ActivityView::kind)
+                            .containsExactly("SUBMITTED", "APPROVED");
+                });
+        assertThat(approvalService.forJournalEntry(orgAdmin, org, shopLedger, entry.id())).isPresent();
+        // A business admin's own entry was posted directly: no thread.
+        var direct = ledgerJournalService.ledgerHistory(orgAdmin, org, shopLedger, null, null, null, 0, 20).entries().stream()
+                .map(e -> e.entry())
+                .filter(e -> !e.id().equals(entry.id()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(approvalService.forJournalEntry(orgAdmin, org, shopLedger, direct.id())).isEmpty();
         // Approving again is a no-op.
         assertThat(approvalService.approve(shopAdmin, org, held.id(), null).status()).isEqualTo("APPROVED");
         assertThat(balance()).isEqualTo(26_000);

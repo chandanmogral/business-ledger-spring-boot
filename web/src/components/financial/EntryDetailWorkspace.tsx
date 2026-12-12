@@ -12,6 +12,9 @@ import { MoneyText } from "./MoneyText";
 import styles from "./LedgerWorkspace.module.css";
 import { formatDateOnly } from "@/lib/dates";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { getApprovals } from "@/lib/client/approvals-client";
+import { describeRule, type Submission } from "@/lib/approvals/types";
+import { ApprovalTimeline } from "@/components/approvals/ApprovalTimeline";
 
 type Props = {
   ledgerId: string;
@@ -23,6 +26,7 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
   const scope = useMemo(() => ({ organizationId, businessIds }), [organizationId, businessIds]);
   const [entry, setEntry] = useState<LedgerEntryDetail | null>(null);
   const [ledger, setLedger] = useState<LedgerSummary | null>(null);
+  const [approval, setApproval] = useState<Submission | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -35,6 +39,7 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setApproval(null);
     void (async () => {
       const result = await fetchFinancialJson<LedgerEntryDetail>(
         `/api/bff/financial/ledgers/${ledgerId}/entries/${entryId}`,
@@ -45,9 +50,19 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
         setError(result.status === 403 ? "You do not have access to this entry." : "Could not load entry.");
       } else {
         setEntry(result.data);
-        const ledgerResult = await fetchFinancialJson<LedgerSummary>(`/api/bff/financial/ledgers/${ledgerId}`, scope);
+        const [ledgerResult, approvalResult] = await Promise.all([
+          fetchFinancialJson<LedgerSummary>(`/api/bff/financial/ledgers/${ledgerId}`, scope),
+          getApprovals<{ submission: Submission | null }>(
+            `/api/bff/financial/ledgers/${ledgerId}/entries/${entryId}/approval`,
+            scope,
+          ),
+        ]);
         if (!cancelled && ledgerResult.ok) {
           setLedger(ledgerResult.data);
+        }
+        // Optional: entries posted directly have no thread, and a failed read just leaves the section out.
+        if (!cancelled && approvalResult.ok) {
+          setApproval(approvalResult.data.submission);
         }
       }
       setLoading(false);
@@ -89,8 +104,13 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
               <MoneyText paise={entry.amountPaise} />
             </strong>
           </div>
+          {approval ? <ApprovalDetails submission={approval} /> : null}
           <details className={styles.accountingDetails}>
             <summary>Accounting details</summary>
+            <p className={styles.accountingHint}>
+              Every entry is recorded twice, as a debit to one account and an equal credit to another, so the books
+              always balance.
+            </p>
             <EntryLinesTable lines={entry.lines} />
           </details>
           {ledger && <EntryReversalPanel ledgerId={ledgerId} entry={entry} ledgerCapabilities={ledger.capabilities} scope={scope} />}
@@ -100,11 +120,50 @@ export function EntryDetailWorkspace({ ledgerId, entryId }: Props) {
   );
 }
 
-function EntryLinesTable({
-  lines,
-}: {
-  lines: Array<{ lineNumber: number; accountId: string; debitPaise: string; creditPaise: string }>;
-}) {
+function formatWhen(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** Who sent the entry, what happened on the way, and who approved it. */
+function ApprovalDetails({ submission: s }: { submission: Submission }) {
+  const namedCount = s.policy.approverSource === "CUSTOM" ? s.progress.businessApprovers.length : 0;
+  return (
+    <section className={styles.approvalDetails} aria-labelledby="entry-approval-heading">
+      <h2 id="entry-approval-heading">Approval details</h2>
+      <dl className={styles.approvalSummary}>
+        <div>
+          <dt>Sent by</dt>
+          <dd>
+            {s.submittedByDisplayName ?? "A team member"}
+            <span>{formatWhen(s.submittedAt)}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Approved by</dt>
+          <dd>
+            {s.decidedByDisplayName ?? "—"}
+            <span>{formatWhen(s.decidedAt)}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Rule</dt>
+          <dd>
+            {describeRule(s.policy, namedCount)}
+            {s.revision > 1 ? <span>Approved on version {s.revision}</span> : null}
+          </dd>
+        </div>
+      </dl>
+      <h3>Activity</h3>
+      <ApprovalTimeline steps={s.activity} showVersions={s.revision > 1} />
+    </section>
+  );
+}
+
+function EntryLinesTable({ lines }: { lines: LedgerEntryDetail["lines"] }) {
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table}>
@@ -120,7 +179,10 @@ function EntryLinesTable({
           {lines.map((line) => (
             <tr key={line.lineNumber}>
               <td data-label="Line">{line.lineNumber}</td>
-              <td data-label="Account">{line.accountId}</td>
+              <td data-label="Account">
+                {line.accountName ?? "Account"}
+                {line.accountCode ? <small className={styles.accountCode}> {line.accountCode}</small> : null}
+              </td>
               <td data-label="Debit">
                 <MoneyText paise={line.debitPaise} />
               </td>

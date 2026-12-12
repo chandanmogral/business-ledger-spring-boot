@@ -141,6 +141,17 @@ public class ApprovalController {
                 approvalService.forLedger(currentUserProvider.requireUserId(), organizationId, ledgerId), 0, 100);
     }
 
+    /** The approval thread behind a posted entry; {@code submission} is null when it was posted directly. */
+    @GetMapping(path = "/ledgers/{ledgerId}/entries/{entryId}/approval", produces = MediaType.APPLICATION_JSON_VALUE)
+    public EntryApproval forEntry(
+            @PathVariable UUID organizationId, @PathVariable UUID ledgerId, @PathVariable UUID entryId) {
+        return new EntryApproval(approvalService
+                .forJournalEntry(currentUserProvider.requireUserId(), organizationId, ledgerId, entryId)
+                .orElse(null));
+    }
+
+    public record EntryApproval(SubmissionView submission) {}
+
     private static SubmissionStatus parseStatus(String status) {
         if (status == null || status.isBlank()) {
             return null;
