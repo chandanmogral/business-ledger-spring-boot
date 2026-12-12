@@ -16,6 +16,11 @@ business-ledger:
     max-export-rows: 10000
     auto-dispatch-after-commit: false
     maintenance-interval-ms: 3600000
+  notifications:
+    push:
+      # Tests drive the push worker by hand.
+      auto-dispatch-after-commit: false
+      poll-interval-ms: 3600000
   invitations:
     default-ttl-hours: 168
     delivery:

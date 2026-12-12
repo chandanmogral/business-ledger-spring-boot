@@ -95,6 +95,12 @@ business-ledger:
   notifications:
     retention-days: ${NOTIFICATION_RETENTION_DAYS:90}
     retention-interval-ms: ${NOTIFICATION_RETENTION_INTERVAL_MS:3600000}
+    # Phase 3 push (ADR-0005). Off until a Firebase service account is configured; the inbox works either way.
+    push:
+      enabled: ${NOTIFICATIONS_PUSH_ENABLED:false}
+      firebase-project-id: ${FIREBASE_PROJECT_ID:}
+      credentials-file: ${FIREBASE_CREDENTIALS_FILE:}
+      poll-interval-ms: ${NOTIFICATIONS_PUSH_POLL_INTERVAL_MS:5000}
 
 logging:
   pattern:

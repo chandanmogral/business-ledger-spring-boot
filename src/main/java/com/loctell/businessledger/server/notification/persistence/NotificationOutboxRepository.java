@@ -98,7 +98,16 @@ public class NotificationOutboxRepository {
                 .update();
     }
 
+    /** Claims the next invitation email that is due. */
     public Optional<OutboxRow> claimNextPending() {
+        return claimNextPending("INVITATION_CREATED");
+    }
+
+    /**
+     * Claims the next due message of one type. Each worker claims only its own type, so the invitation worker never
+     * picks up (and cancels) a push, nor the other way round.
+     */
+    public Optional<OutboxRow> claimNextPending(String messageType) {
         return jdbc.sql(
                         """
                         UPDATE app.notification_outbox
@@ -108,11 +117,13 @@ public class NotificationOutboxRepository {
                         WHERE id = (
                             SELECT id FROM app.notification_outbox
                             WHERE status IN ('PENDING', 'FAILED') AND next_attempt_at <= NOW()
+                              AND message_type = :type
                             ORDER BY created_at LIMIT 1
                             FOR UPDATE SKIP LOCKED
                         )
                         RETURNING id, message_type, payload::text, status, attempt_count, created_at, processed_at
                         """)
+                .param("type", messageType)
                 .query(NotificationOutboxRepository::mapRow)
                 .optional();
     }
@@ -124,6 +135,23 @@ public class NotificationOutboxRepository {
                         SET status = 'SENT', processed_at = NOW(), processing_claimed_at = NULL
                         WHERE id = :id
                         """)
+                .param("id", id)
+                .update();
+    }
+
+    /** Fails a message and retries it after {@code retryInSeconds}. */
+    public void markFailed(UUID id, String error, long retryInSeconds) {
+        jdbc.sql(
+                        """
+                        UPDATE app.notification_outbox
+                        SET status = 'FAILED',
+                            last_error = :error,
+                            next_attempt_at = NOW() + MAKE_INTERVAL(secs => :retry),
+                            processing_claimed_at = NULL
+                        WHERE id = :id
+                        """)
+                .param("error", sanitizeError(error))
+                .param("retry", (int) retryInSeconds)
                 .param("id", id)
                 .update();
     }

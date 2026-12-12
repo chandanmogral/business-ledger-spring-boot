@@ -20,7 +20,7 @@ Something happens (entry submitted, member joined…)
 |-------|-------|--------|
 | 1 | Migration V32, `NotificationService`, organization settings API, inbox API, approval and member events, retention job | Done |
 | 2 | Web: bell with unread badge and panel in the header, Notifications card in Settings → Configuration | Done |
-| 3 | Push: `device_push_token` table, device registration API, `PushGateway` (FCM / unavailable / recording), outbox handler per message type, scheduled outbox retry worker, token cleanup on sign-out and on FCM `UNREGISTERED` | Planned |
+| 3 | Push: V34 (`device_push_token`, `notification_push_delivery`), device registration API, push gateways (FCM / recording / unavailable), push worker with retries, device removal on sign-out and on invalid tokens | Done |
 | 4 | Flutter `NotificationService` and in-app list (separate repository) | Planned |
 | 5 | More types: report export ready, security alerts (passkey added, password changed), member removed or role changed | Planned |
 
@@ -54,31 +54,53 @@ Something happens (entry submitted, member joined…)
 
 ## Push (phase 3)
 
-Server configuration (env):
+Server configuration (env). Push stays off until it is enabled and a service account is set; the inbox works either way.
 
 | Variable | Purpose |
 |----------|---------|
-| `NOTIFICATIONS_PUSH_ENABLED` | Send pushes at all (default `false`) |
-| `FIREBASE_PROJECT_ID` | Firebase project |
-| `FIREBASE_CREDENTIALS_FILE` | Path to the service-account JSON, mounted as a secret, never committed |
+| `NOTIFICATIONS_PUSH_ENABLED` | Send pushes through Firebase Cloud Messaging (default `false`) |
+| `FIREBASE_CREDENTIALS_FILE` | Path to the Firebase service account JSON key, mounted as a secret, never committed |
+| `FIREBASE_PROJECT_ID` | Optional: the Firebase project; empty uses the key's `project_id` |
+| `NOTIFICATIONS_PUSH_POLL_INTERVAL_MS` | How often the worker picks up retries (default `5000`) |
 
-- `UnavailablePushGateway` is used when push is off, like `UnavailableEmailDeliveryGateway`.
-  `ProductionSecurityValidator` checks the credentials exist when push is on.
-- `NotificationOutboxProcessor` becomes a dispatcher with one handler per `message_type` (`INVITATION_CREATED`,
-  `PUSH_NOTIFICATION`).
-- Today nothing retries failed outbox rows: only the after-commit listener dispatches. Phase 3 adds a `@Scheduled`
-  worker that retries `FAILED` rows and recovers stale `PROCESSING` ones, which invitation emails also need.
-- At send time the worker checks again that each recipient is still an active member, sends with
-  `sendEachForMulticast`, and revokes tokens FCM reports as `UNREGISTERED` or `INVALID_ARGUMENT`.
+To get the key: Firebase console → Project settings → Service accounts → Generate new private key. With push enabled,
+the server refuses to start when the key is missing or is not a service account key.
 
-Device API:
+How it works:
+
+- `NotificationService.publish` writes the inbox rows and, in the same transaction, `PushQueue` adds one
+  `PUSH_NOTIFICATION` row to `app.notification_outbox` with the new notification ids. Nothing is queued while push is
+  off, or when no recipient has a registered device.
+- After commit, `PushWorker` runs `PushOutboxProcessor` on a background thread (the request does not wait for
+  Firebase), and a poll every few seconds picks up retries and anything missed. Claiming uses `SKIP LOCKED`, so several
+  instances can run.
+- At send time each recipient must still have an active account, be signed in somewhere (an active refresh session),
+  and not have read or cleared the notification yet. Each device gets one FCM message: the title and body as a visible
+  notification, plus `data` with `notificationId`, `organizationId`, `type` and `link`. Android uses high priority and
+  the `ledger_notifications` channel.
+- `app.notification_push_delivery` records which device got which notification, so a retry never pushes twice.
+- FCM `UNREGISTERED`, `SENDER_ID_MISMATCH` or a 400 revokes the device. Rate limits and 5xx are retried after 30s, 60s,
+  120s… (up to 10 minutes); a push is given up after 5 attempts or once it is an hour old. The notification is still
+  in the inbox.
+- Gateways: `FcmPushDeliveryGateway` (FCM HTTP v1, signs in with the service account; no Firebase SDK),
+  `RecordingPushDeliveryGateway` in the local and test profiles when push is off, and
+  `UnavailablePushDeliveryGateway` otherwise.
+- The invitation email worker now claims only `INVITATION_CREATED` rows, so it never picks up a push. Invitation emails
+  still have no scheduled retry; that is separate work.
+
+Device API (any signed-in person, for their own devices; tokens are never returned):
 
 | Method | Path | Body |
 |--------|------|------|
-| `PUT` | `/api/v1/me/devices` | `{ token, platform: ANDROID\|IOS\|WEB, appVersion }` |
+| `PUT` | `/api/v1/me/devices` | `{ "token": "<FCM token>", "platform": "ANDROID\|IOS\|WEB", "appVersion": "1.4.0", "label": "Pixel 8" }` |
+| `GET` | `/api/v1/me/devices` | |
 | `DELETE` | `/api/v1/me/devices/{id}` | |
 
-Signing out or revoking the session removes that device's token.
+`PUT` returns `{ id, platform, appVersion, label, createdAt, lastSeenAt }`; the app keeps `id`. Registering the same
+token again refreshes it; a token registered by someone else moves to them (the phone changed hands). On sign-out the
+app sends `deviceId` with `POST /api/v1/auth/logout` (`{ "refreshToken": "…", "deviceId": "…" }`), which stops pushes to
+that phone. Sessions that end any other way (password change, removal, expiry) stop pushes too, because sending needs
+an active session.
 
 ## Flutter client (phase 4)
 
@@ -89,7 +111,8 @@ Packages: `firebase_core`, `firebase_messaging`, `flutter_local_notifications`. 
 3. `onTokenRefresh`: register again.
 4. `onMessage` (app in front): FCM shows nothing, so show a local notification and refresh the list and badge.
 5. Background or closed: the OS shows it; `onMessageOpenedApp` / `getInitialMessage` open the deep link.
-6. Sign-out: `DELETE /me/devices/{id}`, then `deleteToken()`.
+6. Sign-out: send `deviceId` with `POST /auth/logout` (or `DELETE /me/devices/{id}`), then `deleteToken()`.
+7. Create the Android channel `ledger_notifications`; tapping a push opens `data.link` in `data.organizationId`.
 
 The app's notification screen reads the same `GET /notifications` API, so phone and web show the same history.
 Platform setup: APNs key uploaded to Firebase; `google-services.json` and `GoogleService-Info.plist` per flavour.

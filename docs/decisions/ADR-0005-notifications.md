@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted. Phase 1 (inbox, organization settings, approval and member events) and phase 2 (web bell and settings)
-are built. Phase 3 (Firebase push) and phase 4 (Flutter client) follow. See
+Accepted. Phase 1 (inbox, organization settings, approval and member events), phase 2 (web bell and settings) and
+phase 3 (Firebase push, V34) are built. Phase 4 (Flutter client) follows. See
 [notifications-plan.md](../notifications-plan.md).
 
 ## Decision
@@ -16,7 +16,8 @@ still there on the next refresh.
 
 Notifications are written **in the same transaction** as the action that caused them (an entry submitted, a member
 joined). A rolled-back action leaves no notification behind. Push delivery (phase 3) goes through the existing
-`notification_outbox`, after commit, with retries, the same way invitation emails do.
+`notification_outbox`, after commit, with its own worker and retries. A push only goes to people who are signed in on
+that device and have not read or cleared the notification yet.
 
 ### Two levels of configuration
 

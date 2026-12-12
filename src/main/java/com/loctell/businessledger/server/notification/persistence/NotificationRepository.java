@@ -22,11 +22,11 @@ public class NotificationRepository {
 
     /**
      * One row for each recipient who is still an active member of the organization (with an active account); others
-     * are skipped. Returns the number written.
+     * are skipped. Returns the ids written.
      */
-    public int insertForRecipients(UUID organizationId, Collection<UUID> recipients, NotificationType type, Content content) {
+    public List<UUID> insertForRecipients(UUID organizationId, Collection<UUID> recipients, NotificationType type, Content content) {
         if (recipients.isEmpty()) {
-            return 0;
+            return List.of();
         }
         return jdbc.sql(
                         """
@@ -36,6 +36,7 @@ public class NotificationRepository {
                         FROM app.organization_membership m
                         JOIN app.app_user u ON u.id = m.user_id AND u.status = 'ACTIVE'
                         WHERE m.organization_id = :org AND m.status = 'ACTIVE' AND m.user_id IN (:recipients)
+                        RETURNING id
                         """)
                 .param("org", organizationId)
                 .param("recipients", List.copyOf(recipients))
@@ -45,7 +46,8 @@ public class NotificationRepository {
                 .param("link", content.link())
                 .param("business", content.businessId())
                 .param("subject", content.subjectId())
-                .update();
+                .query(UUID.class)
+                .list();
     }
 
     /** Active organization admins with an active account. */

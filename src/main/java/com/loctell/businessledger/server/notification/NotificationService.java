@@ -6,6 +6,7 @@ import com.loctell.businessledger.server.notification.persistence.NotificationRe
 import com.loctell.businessledger.server.notification.persistence.NotificationRepository.NotificationRow;
 import com.loctell.businessledger.server.notification.persistence.NotificationRepository.View;
 import com.loctell.businessledger.server.notification.persistence.NotificationSettingRepository;
+import com.loctell.businessledger.server.notification.push.PushQueue;
 import com.loctell.businessledger.server.organizations.authorization.AuthorizationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,19 +31,23 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final NotificationSettingRepository settingRepository;
     private final AuthorizationService authorizationService;
+    private final PushQueue pushQueue;
 
     public NotificationService(
             NotificationRepository notificationRepository,
             NotificationSettingRepository settingRepository,
-            AuthorizationService authorizationService) {
+            AuthorizationService authorizationService,
+            PushQueue pushQueue) {
         this.notificationRepository = notificationRepository;
         this.settingRepository = settingRepository;
         this.authorizationService = authorizationService;
+        this.pushQueue = pushQueue;
     }
 
     /**
      * Notifies each recipient, unless notifications or this type are switched off for the organization. The actor
-     * (who caused it) never receives it, and neither does anyone who is no longer an active member.
+     * (who caused it) never receives it, and neither does anyone who is no longer an active member. When push is on, a
+     * push to the recipients' phones is queued in the same transaction and sent once it commits.
      *
      * @return how many notifications were written
      */
@@ -57,7 +62,9 @@ public class NotificationService {
         if (actorId != null) {
             to.remove(actorId);
         }
-        return notificationRepository.insertForRecipients(organizationId, to, type, content);
+        List<UUID> written = notificationRepository.insertForRecipients(organizationId, to, type, content);
+        pushQueue.enqueue(written, to);
+        return written.size();
     }
 
     /** {@link #publish} to the organization's active admins. */
