@@ -144,7 +144,7 @@ public class JournalEntryRepository {
         if (entryEvent != null && !entryEvent.isBlank()) {
             sql.append(" AND entry_event = :entryEvent");
         }
-        sql.append(" ORDER BY entry_date DESC, id DESC LIMIT :limit OFFSET :offset");
+        sql.append(" ORDER BY entry_date DESC, created_at DESC, id DESC LIMIT :limit OFFSET :offset");
         var query = jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerId", ledgerId);
         if (fromDate != null) {
             query = query.param("fromDate", fromDate);
@@ -262,7 +262,7 @@ public class JournalEntryRepository {
         var sql = new StringBuilder();
         appendSearchPostedInLedgersQueryPrefix(sql, false);
         appendSearchPostedPredicates(sql, fromDate, toDate, ledgerFilter, entryEvent, textPattern);
-        sql.append(" ORDER BY entry_date DESC, id DESC LIMIT :limit OFFSET :offset");
+        sql.append(" ORDER BY entry_date DESC, created_at DESC, id DESC LIMIT :limit OFFSET :offset");
         return bindSearchPostedParams(
                         jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerIds", ledgerIds),
                         fromDate,
@@ -296,7 +296,7 @@ public class JournalEntryRepository {
         var sql = new StringBuilder();
         appendSearchPostedInLedgersQueryPrefix(sql, true);
         appendSearchPostedPredicates(sql, fromDate, toDate, ledgerFilter, entryEvent, textPattern);
-        sql.append(" ORDER BY entry_date DESC, id DESC LIMIT :limit OFFSET :offset");
+        sql.append(" ORDER BY entry_date DESC, created_at DESC, id DESC LIMIT :limit OFFSET :offset");
         return bindSearchPostedParams(
                         jdbc.sql(sql.toString()).param("orgId", organizationId).param("ledgerIds", ledgerIds),
                         fromDate,
@@ -671,7 +671,7 @@ public class JournalEntryRepository {
                         WHERE organization_id = :orgId
                         """
                                 + (status == null ? "" : " AND status = :status")
-                                + " ORDER BY entry_date DESC, id DESC LIMIT :limit OFFSET :offset");
+                                + " ORDER BY entry_date DESC, created_at DESC, id DESC LIMIT :limit OFFSET :offset");
         query = query.param("orgId", organizationId).param("limit", limit).param("offset", offset);
         if (status != null) {
             query = query.param("status", status.name());
