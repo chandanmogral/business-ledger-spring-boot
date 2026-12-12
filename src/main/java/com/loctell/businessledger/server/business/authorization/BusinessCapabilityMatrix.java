@@ -25,6 +25,8 @@ public final class BusinessCapabilityMatrix {
     /** Approvals page (pending queue and history). Org admins, business admins and named approvers. */
     public static final String NAV_APPROVALS = "nav.approvals";
     public static final String NAV_MORE = "nav.more";
+    /** Reminders page (list and add). Organization admins only. */
+    public static final String NAV_REMINDERS = "nav.reminders";
     public static final String WRITE_LEDGER_ENTRY = "write.ledger_entry";
     public static final String WRITE_TRANSFER = "write.transfer";
     public static final String WRITE_REVERSAL = "write.reversal";
@@ -41,6 +43,7 @@ public final class BusinessCapabilityMatrix {
                 NAV_ACTIVITY,
                 NAV_ADMIN,
                 NAV_APPROVALS,
+                NAV_REMINDERS,
                 NAV_MORE,
                 WRITE_LEDGER_ENTRY,
                 WRITE_TRANSFER,

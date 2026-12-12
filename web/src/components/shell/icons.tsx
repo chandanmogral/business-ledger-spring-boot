@@ -35,6 +35,7 @@ export function NavIcon({ id, active = false }: { id: string; active?: boolean }
     reports: 0xf132, // insights_outlined
     admin: 0xf0d9, // group_outlined
     approvals: active ? 0xe256 : 0xf045, // fact_check / fact_check_outlined
+    reminders: active ? 0xe072 : 0xee66, // alarm / alarm_outlined
     settings: 0xf36e, // settings_outlined
     "platform-organizations": 0xe11b, // business (Flutter MaterialIcons code point)
     "platform-new-organization": 0xe04c, // add_business (Flutter MaterialIcons code point)

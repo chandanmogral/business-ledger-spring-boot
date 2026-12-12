@@ -101,6 +101,9 @@ business-ledger:
       firebase-project-id: ${FIREBASE_PROJECT_ID:}
       credentials-file: ${FIREBASE_CREDENTIALS_FILE:}
       poll-interval-ms: ${NOTIFICATIONS_PUSH_POLL_INTERVAL_MS:5000}
+  # Admin reminders: how often the scheduler looks for reminders that are due and notifies the organization admins.
+  reminders:
+    poll-interval-ms: ${REMINDERS_POLL_INTERVAL_MS:60000}
 
 logging:
   pattern:

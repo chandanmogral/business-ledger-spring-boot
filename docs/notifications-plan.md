@@ -21,7 +21,7 @@ Something happens (entry submitted, member joined…)
 | 1 | Migration V32, `NotificationService`, organization settings API, inbox API, approval and member events, retention job | Done |
 | 2 | Web: bell with unread badge and panel in the header, Notifications card in Settings → Configuration | Done |
 | 3 | Push: V34 (`device_push_token`, `notification_push_delivery`), device registration API, push gateways (FCM / recording / unavailable), push worker with retries, device removal on sign-out and on invalid tokens | Done |
-| 4 | Flutter `NotificationService` and in-app list (separate repository) | Planned |
+| 4 | Flutter push service, bell with badge, Inbox and Cleared list (businessLedger repository, `lib/notifications/`) | Done (Android built; iOS needs Xcode setup) |
 | 5 | More types: report export ready, security alerts (passkey added, password changed), member removed or role changed | Planned |
 
 ## API (phase 1)

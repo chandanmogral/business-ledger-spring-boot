@@ -49,7 +49,9 @@ public class NotificationSettingRepository {
     public Map<NotificationType, Boolean> typeSettings(UUID organizationId) {
         Map<NotificationType, Boolean> settings = new EnumMap<>(NotificationType.class);
         for (NotificationType type : NotificationType.values()) {
-            settings.put(type, type.enabledByDefault());
+            if (type.switchable()) {
+                settings.put(type, type.enabledByDefault());
+            }
         }
         jdbc.sql(
                         """
@@ -59,7 +61,9 @@ public class NotificationSettingRepository {
                 .param("org", organizationId)
                 .query((rs, rowNum) -> Map.entry(rs.getString("notification_type"), rs.getBoolean("enabled")))
                 .list()
-                .forEach(row -> NotificationType.parse(row.getKey()).ifPresent(type -> settings.put(type, row.getValue())));
+                .forEach(row -> NotificationType.parse(row.getKey())
+                        .filter(NotificationType::switchable)
+                        .ifPresent(type -> settings.put(type, row.getValue())));
         return settings;
     }
 

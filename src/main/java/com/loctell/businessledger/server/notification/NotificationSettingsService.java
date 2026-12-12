@@ -46,6 +46,7 @@ public class NotificationSettingsService {
         if (types != null) {
             for (Map.Entry<String, Boolean> entry : types.entrySet()) {
                 NotificationType type = NotificationType.parse(entry.getKey())
+                        .filter(NotificationType::switchable)
                         .orElseThrow(() -> LedgerValidationException.badRequest("Unknown notification type"));
                 if (entry.getValue() == null) {
                     throw LedgerValidationException.badRequest("Notification type value is required");

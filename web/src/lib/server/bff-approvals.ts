@@ -25,6 +25,7 @@ export async function springApprovalsCall(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  safeCodes: ReadonlySet<string> = SAFE_CODES,
 ): Promise<NextResponse> {
   const { springApiBaseUrl } = getBffServerConfig();
   let response: Response;
@@ -46,7 +47,7 @@ export async function springApprovalsCall(
   if (response.ok) {
     try {
       return NextResponse.json(text ? parseSpringJsonLossless(text) : { ok: true }, {
-        status: response.status,
+        status: response.status === 204 ? 200 : response.status,
         headers: NO_STORE_HEADERS,
       });
     } catch {
@@ -63,7 +64,7 @@ export async function springApprovalsCall(
     } catch {
       parsed = null;
     }
-    const code = typeof parsed?.code === "string" && SAFE_CODES.has(parsed.code) ? parsed.code : undefined;
+    const code = typeof parsed?.code === "string" && safeCodes.has(parsed.code) ? parsed.code : undefined;
     const message = code && typeof parsed?.message === "string" ? parsed.message : undefined;
     return NextResponse.json(
       { error: response.status === 403 ? "Forbidden" : response.status === 404 ? "Not found" : "Request failed", code, message },

@@ -16,16 +16,32 @@ public enum NotificationType {
     /** An approver sent the entry back for changes. To its approvers and organization admins. */
     ENTRY_CHANGES_REQUESTED(true),
     /** Someone accepted an invitation or was added by an admin. To organization admins. */
-    MEMBER_JOINED(true);
+    MEMBER_JOINED(true),
+    /**
+     * A reminder an organization admin scheduled is due. To the organization's active admins. Not switchable: the
+     * admin asked for it, and pausing or deleting the reminder is how it stops.
+     */
+    REMINDER_DUE(true, false);
 
     private final boolean enabledByDefault;
+    private final boolean switchable;
 
     NotificationType(boolean enabledByDefault) {
+        this(enabledByDefault, true);
+    }
+
+    NotificationType(boolean enabledByDefault, boolean switchable) {
         this.enabledByDefault = enabledByDefault;
+        this.switchable = switchable;
     }
 
     public boolean enabledByDefault() {
         return enabledByDefault;
+    }
+
+    /** Whether organization admins can switch this type off in Settings (the master switch applies only to these). */
+    public boolean switchable() {
+        return switchable;
     }
 
     public static Optional<NotificationType> parse(String name) {

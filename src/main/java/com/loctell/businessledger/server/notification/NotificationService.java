@@ -76,6 +76,26 @@ public class NotificationService {
         return publish(organizationId, actorId, type, notificationRepository.listActiveOrgAdminIds(organizationId), content);
     }
 
+    /**
+     * Notifies the organization's active admins of a type that is not switchable ({@link NotificationType#switchable}),
+     * whatever the organization's switches say. Used by the reminder scheduler: the admins asked for these.
+     *
+     * @return how many notifications were written
+     */
+    @Transactional
+    public int publishUnswitchableToOrganizationAdmins(UUID organizationId, NotificationType type, Content content) {
+        if (type.switchable()) {
+            throw new IllegalArgumentException(type + " is switchable; use publishToOrganizationAdmins");
+        }
+        Set<UUID> to = new LinkedHashSet<>(notificationRepository.listActiveOrgAdminIds(organizationId));
+        if (to.isEmpty()) {
+            return 0;
+        }
+        List<UUID> written = notificationRepository.insertForRecipients(organizationId, to, type, content);
+        pushQueue.enqueue(written, to);
+        return written.size();
+    }
+
     /** The bell: the caller's latest notifications that are not cleared, and how many are unread. */
     public Inbox recent(UUID callerId, UUID organizationId, Instant before, Integer limit) {
         return list(callerId, organizationId, View.ACTIVE, before, limit);

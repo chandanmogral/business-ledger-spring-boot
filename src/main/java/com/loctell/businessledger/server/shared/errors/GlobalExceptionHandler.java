@@ -67,6 +67,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(ex.status()).body(body);
     }
 
+    @ExceptionHandler(com.loctell.businessledger.server.reminders.ReminderException.class)
+    public ResponseEntity<ApiErrorResponse> handleReminder(
+            com.loctell.businessledger.server.reminders.ReminderException ex, HttpServletRequest request) {
+        var body = new ApiErrorResponse(
+                Instant.now(),
+                ex.status().value(),
+                ex.status().getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                ex.code());
+        return ResponseEntity.status(ex.status()).body(body);
+    }
+
     @ExceptionHandler(com.loctell.businessledger.server.approvals.ApprovalException.class)
     public ResponseEntity<ApiErrorResponse> handleApproval(
             com.loctell.businessledger.server.approvals.ApprovalException ex, HttpServletRequest request) {
