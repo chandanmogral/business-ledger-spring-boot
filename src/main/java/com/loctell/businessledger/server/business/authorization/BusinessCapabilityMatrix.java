@@ -22,6 +22,8 @@ public final class BusinessCapabilityMatrix {
     public static final String NAV_NEW_ENTRY = "nav.new_entry";
     public static final String NAV_ACTIVITY = "nav.activity";
     public static final String NAV_ADMIN = "nav.admin";
+    /** Approvals page (pending queue and history). Org admins, business admins and named approvers. */
+    public static final String NAV_APPROVALS = "nav.approvals";
     public static final String NAV_MORE = "nav.more";
     public static final String WRITE_LEDGER_ENTRY = "write.ledger_entry";
     public static final String WRITE_TRANSFER = "write.transfer";
@@ -38,6 +40,7 @@ public final class BusinessCapabilityMatrix {
                 NAV_NEW_ENTRY,
                 NAV_ACTIVITY,
                 NAV_ADMIN,
+                NAV_APPROVALS,
                 NAV_MORE,
                 WRITE_LEDGER_ENTRY,
                 WRITE_TRANSFER,
@@ -59,6 +62,7 @@ public final class BusinessCapabilityMatrix {
             case BUSINESS_ADMIN -> {
                 caps.add(NAV_NEW_ENTRY);
                 caps.add(NAV_ADMIN);
+                caps.add(NAV_APPROVALS);
                 caps.add(WRITE_LEDGER_ENTRY);
                 caps.add(WRITE_TRANSFER);
                 caps.add(WRITE_REVERSAL);

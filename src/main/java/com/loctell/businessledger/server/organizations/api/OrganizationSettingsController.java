@@ -44,10 +44,24 @@ public class OrganizationSettingsController {
     public OrganizationConfigurationService.ConfigurationView updateConfiguration(
             @PathVariable UUID organizationId, @RequestBody UpdateConfigurationRequest body) {
         return configurationService.update(
-                currentUserProvider.requireUserId(), organizationId, body.timezone(), body.ledgerLoggerEntryApprovalRequired());
+                currentUserProvider.requireUserId(),
+                organizationId,
+                new OrganizationConfigurationService.ConfigurationChange(
+                        body.timezone(),
+                        body.ledgerLoggerEntryApprovalRequired(),
+                        body.approvalApproverSource(),
+                        body.approvalQuorum(),
+                        body.approvalOrgAdminRequired(),
+                        body.approvalOrgAdminOverride()));
     }
 
-    public record UpdateConfigurationRequest(String timezone, Boolean ledgerLoggerEntryApprovalRequired) {}
+    public record UpdateConfigurationRequest(
+            String timezone,
+            Boolean ledgerLoggerEntryApprovalRequired,
+            String approvalApproverSource,
+            String approvalQuorum,
+            Boolean approvalOrgAdminRequired,
+            Boolean approvalOrgAdminOverride) {}
 
     @GetMapping(path = "/timezone", produces = MediaType.APPLICATION_JSON_VALUE)
     public TimezoneResponse getTimezone(@PathVariable UUID organizationId) {

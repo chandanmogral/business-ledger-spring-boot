@@ -12,9 +12,11 @@ export type AmbiguousWriteRecoveryRecord = {
 };
 
 export type IdempotencyWriteStatus = {
-  status: "unknown" | "committed";
+  /** `submitted`: the request was stored and is waiting for approval (not in the ledger yet). */
+  status: "unknown" | "committed" | "submitted";
   operation: string | null;
   entryId: string | null;
   ledgerId: string | null;
   transferId: string | null;
+  submissionId?: string | null;
 };

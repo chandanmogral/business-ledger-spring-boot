@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.ledgers;
 
+import com.loctell.businessledger.server.approvals.EntryApprovalService;
 import com.loctell.businessledger.server.audit.persistence.AuditEventRepository;
 import com.loctell.businessledger.server.business.idempotency.AdminRequestCanonicalizer;
 import com.loctell.businessledger.server.business.idempotency.AdminWriteIdempotencyGuard;
@@ -56,12 +57,29 @@ public class LedgerJournalService {
     private final JournalEntryService journalEntryService;
     private final AdminWriteIdempotencyGuard adminWriteIdempotencyGuard;
     private final com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar;
+    private final LedgerEventPoster eventPoster;
+    private final EntryApprovalService entryApprovalService;
 
+    /**
+     * {@code status}: {@code unknown}, {@code committed} (posted to the journal) or {@code submitted} (held for
+     * approval; {@code submissionId} is set and {@code entryId} is null until it is approved).
+     */
     public record IdempotencyWriteStatus(
-            String status, String operation, UUID entryId, UUID ledgerId, UUID transferId) {
-        public static IdempotencyWriteStatus unknown() {
-            return new IdempotencyWriteStatus("unknown", null, null, null, null);
+            String status, String operation, UUID entryId, UUID ledgerId, UUID transferId, UUID submissionId) {
+        public IdempotencyWriteStatus(String status, String operation, UUID entryId, UUID ledgerId, UUID transferId) {
+            this(status, operation, entryId, ledgerId, transferId, null);
         }
+
+        public static IdempotencyWriteStatus unknown() {
+            return new IdempotencyWriteStatus("unknown", null, null, null, null, null);
+        }
+    }
+
+    /** The result of a ledger event request: posted to the journal now, or held for approval. */
+    public sealed interface EventOutcome {
+        record Posted(EntryWithLines entry) implements EventOutcome {}
+
+        record Submitted(EntryApprovalService.SubmissionView submission) implements EventOutcome {}
     }
 
     public LedgerJournalService(
@@ -77,7 +95,9 @@ public class LedgerJournalService {
             AuditEventRepository auditEventRepository,
             JournalEntryService journalEntryService,
             AdminWriteIdempotencyGuard adminWriteIdempotencyGuard,
-            com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar) {
+            com.loctell.businessledger.server.organizations.OrganizationCalendar organizationCalendar,
+            LedgerEventPoster eventPoster,
+            EntryApprovalService entryApprovalService) {
         this.authorizationService = authorizationService;
         this.membershipRepository = membershipRepository;
         this.ledgerRepository = ledgerRepository;
@@ -91,6 +111,8 @@ public class LedgerJournalService {
         this.journalEntryService = journalEntryService;
         this.adminWriteIdempotencyGuard = adminWriteIdempotencyGuard;
         this.organizationCalendar = organizationCalendar;
+        this.eventPoster = eventPoster;
+        this.entryApprovalService = entryApprovalService;
     }
 
     public record LedgerDetail(LedgerRow ledger, long balancePaise, boolean offsetAccountsUsePrimary) {}
@@ -258,8 +280,39 @@ public class LedgerJournalService {
         return new EntryWithLines(header, lines);
     }
 
+    /**
+     * Posts a ledger event directly. For callers that never expect an entry to be held for approval (tests, tooling);
+     * the API uses {@link #submitOrPostEvent}.
+     *
+     * @throws IllegalStateException when the organization holds this caller's entries for approval
+     */
     @Transactional
     public EntryWithLines postEvent(
+            UUID callerId,
+            UUID organizationId,
+            UUID ledgerId,
+            EntryEventType eventType,
+            long amountPaise,
+            LocalDate entryDate,
+            String description,
+            String reference,
+            String idempotencyKey) {
+        EventOutcome outcome = submitOrPostEvent(
+                callerId, organizationId, ledgerId, eventType, amountPaise, entryDate, description, reference,
+                idempotencyKey);
+        if (outcome instanceof EventOutcome.Posted posted) {
+            return posted.entry();
+        }
+        throw new IllegalStateException("Entry was held for approval; use submitOrPostEvent");
+    }
+
+    /**
+     * Posts a ledger event, or holds it for approval when the organization requires approval and the caller is neither
+     * an organization admin nor a business admin of the ledger's business (ADR-0004). A repeated idempotency key returns
+     * the original outcome.
+     */
+    @Transactional
+    public EventOutcome submitOrPostEvent(
             UUID callerId,
             UUID organizationId,
             UUID ledgerId,
@@ -287,29 +340,21 @@ public class LedgerJournalService {
         var retry =
                 idempotencyGuard.findRetryMatch(organizationId, idempotencyKey, JournalWriteOperation.POST_EVENT, digest);
         if (retry.isPresent()) {
-            return new EntryWithLines(retry.get().entry(), retry.get().lines());
+            return new EventOutcome.Posted(new EntryWithLines(retry.get().entry(), retry.get().lines()));
         }
-        Map<LedgerAccountRole, UUID> roles = ledgerAccountRoleRepository.loadRoles(organizationId, ledgerId);
-        var paiseLines = LedgerEventPostingRules.buildEventLines(eventType, ledger.direction(), paise, roles);
-        for (LedgerEventPostingRules.PaiseLine line : paiseLines) {
-            chartOfAccountsService.requireActiveAccount(organizationId, line.accountId());
+        var submittedBefore = entryApprovalService.findRetry(callerId, organizationId, idempotencyKey, digest);
+        if (submittedBefore.isPresent()) {
+            return new EventOutcome.Submitted(submittedBefore.get());
         }
-        Instant postedAt = Instant.now();
+        if (entryApprovalService.requiresApproval(callerId, organizationId, ledger)) {
+            return new EventOutcome.Submitted(entryApprovalService.submit(
+                    callerId, organizationId, ledger, eventType, paise, entryDate, description, reference,
+                    idempotencyKey, digest));
+        }
         JournalEntry entry =
-                journalEntryRepository.insertLedgerPosted(
-                        organizationId,
-                        ledgerId,
-                        eventType.name(),
-                        paise,
-                        null,
-                        entryDate,
-                        description.trim(),
-                        blankToNull(reference),
-                        callerId,
-                        callerId,
-                        postedAt);
-        List<JournalEntryLine> lines = LedgerEventPostingRules.toJournalLines(organizationId, entry.id(), paiseLines);
-        journalEntryRepository.insertLines(organizationId, entry.id(), lines);
+                eventPoster
+                        .post(organizationId, ledger, eventType, paise, entryDate, description, reference, callerId, callerId)
+                        .entry();
         var resolved =
                 idempotencyGuard.registerOrResolve(
                         organizationId, idempotencyKey, JournalWriteOperation.POST_EVENT, digest, entry.id());
@@ -322,7 +367,7 @@ public class LedgerJournalService {
                     entry.id().toString(),
                     eventType.name());
         }
-        return new EntryWithLines(resolved.entry(), resolved.lines());
+        return new EventOutcome.Posted(new EntryWithLines(resolved.entry(), resolved.lines()));
     }
 
     @Transactional
@@ -684,7 +729,7 @@ public class LedgerJournalService {
                         .find(organizationId, idempotencyKey.trim())
                         .orElse(null);
         if (row == null) {
-            return IdempotencyWriteStatus.unknown();
+            return submissionStatus(callerId, organizationId, idempotencyKey.trim());
         }
         JournalEntry entry =
                 journalEntryRepository
@@ -704,6 +749,22 @@ public class LedgerJournalService {
                 entry.id(),
                 entry.ledgerId(),
                 entry.transferId());
+    }
+
+    /** A key stored on an entry held for approval: {@code submitted} while it waits, {@code committed} once posted. */
+    private IdempotencyWriteStatus submissionStatus(UUID callerId, UUID organizationId, String idempotencyKey) {
+        var submission = entryApprovalService.findByIdempotencyKey(callerId, organizationId, idempotencyKey).orElse(null);
+        if (submission == null) {
+            return IdempotencyWriteStatus.unknown();
+        }
+        boolean posted = submission.journalEntryId() != null;
+        return new IdempotencyWriteStatus(
+                posted ? "committed" : "submitted",
+                JournalWriteOperation.POST_EVENT.name(),
+                submission.journalEntryId(),
+                submission.ledgerId(),
+                null,
+                submission.id());
     }
 
     private TransferDetail loadTransferByEntry(UUID organizationId, JournalEntry entry) {

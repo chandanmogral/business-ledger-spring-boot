@@ -499,3 +499,119 @@
 .card:focus {
   outline: none;
 }
+
+/* Named approvers: one row per person, checkbox aligned with the name. */
+.approverPicker {
+  display: grid;
+  gap: var(--bl-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.approverPicker legend {
+  display: flex;
+  align-items: baseline;
+  gap: var(--bl-space-2);
+  padding: 0;
+  color: var(--bl-color-ink);
+  font-size: var(--bl-font-size-sm);
+  font-weight: var(--bl-font-weight-semibold);
+}
+
+.approverPicker .hint {
+  margin: 0;
+}
+
+.approverCount {
+  color: var(--bl-color-muted);
+  font-size: var(--bl-font-size-xs);
+  font-weight: var(--bl-font-weight-medium);
+}
+
+.approverList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--bl-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.approverOption {
+  display: flex;
+  align-items: center;
+  gap: var(--bl-space-3);
+  min-height: 2.75rem;
+  padding: var(--bl-space-2) var(--bl-space-3);
+  border: 1px solid var(--bl-color-line);
+  border-radius: var(--bl-radius-sm);
+  background: #fff;
+  color: var(--bl-color-ink);
+  font-size: var(--bl-font-size-sm);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.approverOption:hover {
+  border-color: var(--bl-color-teal);
+}
+
+.approverOption[data-checked] {
+  border-color: var(--bl-color-teal);
+  background: var(--bl-color-teal-soft);
+}
+
+.approverOption:focus-within {
+  outline: var(--bl-focus-width, 2px) solid var(--bl-color-focus-ring);
+  outline-offset: var(--bl-focus-offset, 2px);
+}
+
+.approverOption input[type="checkbox"],
+.checkOption input[type="checkbox"] {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--bl-color-teal);
+  cursor: pointer;
+}
+
+.approverName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--bl-font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approverRole {
+  flex: none;
+  padding: 2px var(--bl-space-2);
+  border-radius: var(--bl-radius-pill);
+  background: var(--bl-color-navy-soft);
+  color: var(--bl-color-navy);
+  font-size: var(--bl-font-size-xs);
+  font-weight: var(--bl-font-weight-semibold);
+}
+
+.checkOption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bl-space-2);
+  color: var(--bl-color-ink);
+  font-size: var(--bl-font-size-sm);
+  font-weight: var(--bl-font-weight-medium);
+  cursor: pointer;
+}
+
+.checkOption:has(input:disabled) {
+  color: var(--bl-color-muted);
+  cursor: default;
+}

@@ -142,6 +142,13 @@ export function useAmbiguousWriteRecovery({ kind, scope, controllerRef, onRecove
       });
       return;
     }
+    if (status.status === "submitted") {
+      onRecoveryState({
+        statusMessage:
+          "This entry was received and is waiting for approval. It is not in the ledger yet; see the ledger's waiting entries. Do not post it again.",
+      });
+      return;
+    }
     const legacyOnly = controllerRef.current.isLegacySlotReconciliationOnly;
     onRecoveryState({
       statusMessage: legacyOnly

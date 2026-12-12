@@ -17,6 +17,7 @@ export async function GET(request: Request, { params }: Params) {
     entryId: string | null;
     ledgerId: string | null;
     transferId: string | null;
+    submissionId?: string | null;
   }>(auth.accessToken, organizationPath(auth.scope, `/ledger-writes/idempotency-keys/${encodeURIComponent(key)}`));
   if (status instanceof Response) {
     return status;

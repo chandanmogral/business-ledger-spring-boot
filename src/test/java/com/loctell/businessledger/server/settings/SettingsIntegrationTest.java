@@ -113,7 +113,9 @@ class SettingsIntegrationTest extends PostgresIntegrationSupport {
         mockMvc.perform(get(path).header("Authorization", admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ledgerLoggerEntryApprovalRequired").value(false))
-                .andExpect(jsonPath("$.entryApprovalEnforced").value(false))
+                .andExpect(jsonPath("$.entryApprovalEnforced").value(true))
+                .andExpect(jsonPath("$.approvalApproverSource").value("BUSINESS_ADMINS"))
+                .andExpect(jsonPath("$.approvalOrgAdminOverride").value(true))
                 .andExpect(jsonPath("$.timezone").isString());
 
         mockMvc.perform(patch(path)

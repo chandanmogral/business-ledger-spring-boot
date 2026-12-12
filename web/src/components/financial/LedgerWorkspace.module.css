@@ -513,3 +513,17 @@
     text-align: left;
   }
 }
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--bl-space-2);
+}
+
+.rowActions small {
+  flex-basis: 100%;
+  color: var(--bl-color-muted);
+  text-align: right;
+}

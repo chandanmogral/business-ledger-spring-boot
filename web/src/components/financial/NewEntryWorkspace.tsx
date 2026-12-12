@@ -23,6 +23,7 @@ import { rupeesToPaise } from "@/lib/financial/rupees-to-paise";
 import { canPostLedgerEntry, canTransfer } from "@/lib/financial/write-capabilities";
 import { CURRENCY_MARK, formatInrFromPaise } from "@/lib/money";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { isPendingApprovalResult, progressSummary } from "@/lib/approvals/types";
 import styles from "./FinancialLayout.module.css";
 
 type Mode = "event" | "transfer";
@@ -46,6 +47,8 @@ export function NewEntryWorkspace() {
   const [legacySlotReconciliation, setLegacySlotReconciliation] = useState(false);
   const [pending, setPending] = useState(false);
   const [successHref, setSuccessHref] = useState<string | null>(null);
+  // Set when the entry was held for approval instead of posted (ADR-0004).
+  const [heldForApproval, setHeldForApproval] = useState<{ ledgerId: string; rule: string } | null>(null);
   const [transferSuccess, setTransferSuccess] = useState<{ outboundId: string; inboundId: string; sourceId: string; destId: string } | null>(null);
   const [form, setForm] = useState({
     ledgerId: "",
@@ -249,8 +252,14 @@ export function NewEntryWorkspace() {
       }
       setRecoveryPersistFailed(false);
       setRecoveryScopeMismatch(false);
-      if (mode === "event") {
+      if (mode === "event" && isPendingApprovalResult(result.data)) {
+        const held = result.data.submission;
+        setHeldForApproval({ ledgerId: held.ledgerId, rule: progressSummary(held) });
+        setSuccessHref(null);
+        setTransferSuccess(null);
+      } else if (mode === "event") {
         const entryId = (result.data as { id: string }).id;
+        setHeldForApproval(null);
         setSuccessHref(`/ledgers/${form.ledgerId}/entries/${entryId}`);
         setTransferSuccess(null);
       } else {
@@ -288,7 +297,20 @@ export function NewEntryWorkspace() {
         <h1 className={styles.heading}>New entry</h1>
         {step === "success" && (
           <div className={styles.entryCard} role="status">
-            <p>{mode === "event" ? "Entry posted successfully." : "Transfer posted successfully."}</p>
+            {heldForApproval ? (
+              <>
+                <p>
+                  <strong>Sent for approval.</strong> The entry is not in the ledger yet. It will be posted, and the balance
+                  updated, once it is approved.
+                </p>
+                {heldForApproval.rule ? <p>Waiting on: {heldForApproval.rule}.</p> : null}
+                <Link className={styles.linkButton} href={`/ledgers/${heldForApproval.ledgerId}`}>
+                  View ledger and waiting entries
+                </Link>
+              </>
+            ) : (
+              <p>{mode === "event" ? "Entry posted successfully." : "Transfer posted successfully."}</p>
+            )}
             {successHref && (
               <Link className={styles.linkButton} href={successHref}>
                 View entry
@@ -311,6 +333,7 @@ export function NewEntryWorkspace() {
                 setStep("form");
                 setSuccessHref(null);
                 setTransferSuccess(null);
+                setHeldForApproval(null);
                 writeAttempt.current.abandonUncertainAttempt();
                 void router.refresh();
               }}

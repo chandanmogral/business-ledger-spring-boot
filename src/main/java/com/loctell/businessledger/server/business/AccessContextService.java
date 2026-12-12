@@ -1,5 +1,6 @@
 package com.loctell.businessledger.server.business;
 
+import com.loctell.businessledger.server.approvals.persistence.ApprovalPolicyRepository;
 import com.loctell.businessledger.server.business.authorization.BusinessCapabilityMatrix;
 import com.loctell.businessledger.server.business.domain.BusinessRole;
 import com.loctell.businessledger.server.business.persistence.BusinessRepository;
@@ -28,16 +29,19 @@ public class AccessContextService {
     private final BusinessRepository businessRepository;
     private final BusinessUserAssignmentRepository assignmentRepository;
     private final LedgerAccessGrantRepository ledgerAccessGrantRepository;
+    private final ApprovalPolicyRepository approvalPolicyRepository;
 
     public AccessContextService(
             OrganizationMembershipRepository membershipRepository,
             BusinessRepository businessRepository,
             BusinessUserAssignmentRepository assignmentRepository,
-            LedgerAccessGrantRepository ledgerAccessGrantRepository) {
+            LedgerAccessGrantRepository ledgerAccessGrantRepository,
+            ApprovalPolicyRepository approvalPolicyRepository) {
         this.membershipRepository = membershipRepository;
         this.businessRepository = businessRepository;
         this.assignmentRepository = assignmentRepository;
         this.ledgerAccessGrantRepository = ledgerAccessGrantRepository;
+        this.approvalPolicyRepository = approvalPolicyRepository;
     }
 
     public AccessContextResponse buildForUser(UUID userId) {
@@ -71,6 +75,10 @@ public class AccessContextService {
                 }
             }
         }
+        // Named approvers (ADR-0004) see the Approvals page for those businesses, whatever their business role.
+        Set<UUID> namedApproverBusinesses = orgAdmin
+                ? Set.of()
+                : new HashSet<>(approvalPolicyRepository.listBusinessesWhereNamedApprover(organizationId, userId));
         Set<UUID> businessIds = new HashSet<>();
         businesses.forEach(b -> businessIds.add(b.id()));
         List<BusinessAccessView> businessViews = businesses.stream()
@@ -87,6 +95,9 @@ public class AccessContextService {
                     boolean selectedScope = assignment != null && "SELECTED".equals(assignment.ledgerScope());
                     if (!selectedScope && Boolean.TRUE.equals(managerGrantByBusiness.get(b.id()))) {
                         mergeLegacyManagerGrantCapabilities(businessCaps);
+                    }
+                    if (namedApproverBusinesses.contains(b.id())) {
+                        businessCaps.add(BusinessCapabilityMatrix.NAV_APPROVALS);
                     }
                     return new BusinessAccessView(
                             b.id(),

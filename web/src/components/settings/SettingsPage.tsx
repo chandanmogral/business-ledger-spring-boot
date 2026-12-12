@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useShellScope } from "@/components/shell/ShellScopeProvider";
 import { AccountSection, type AccountView } from "./AccountSection";
+import { ConfigurationSection } from "./ConfigurationSection";
 import { OrganizationSection } from "./OrganizationSection";
 import { PreferencesSection } from "./PreferencesSection";
 import { SecuritySection } from "./SecuritySection";
@@ -73,7 +74,12 @@ export function SettingsPage() {
     { id: "account", label: "My account" },
     { id: "security", label: "Sign-in & security" },
     { id: "preferences", label: "Preferences" },
-    ...(isOrganizationAdmin ? [{ id: "organization", label: "Organization", admin: true }] : []),
+    ...(isOrganizationAdmin
+      ? [
+          { id: "organization", label: "Organization", admin: true },
+          { id: "configuration", label: "Configuration", admin: true },
+        ]
+      : []),
   ];
 
   // Highlights the section in view as the page scrolls.
@@ -90,7 +96,7 @@ export function SettingsPage() {
       },
       { rootMargin: "0px 0px -60% 0px" },
     );
-    for (const id of ["account", "security", "preferences", "organization"]) {
+    for (const id of ["account", "security", "preferences", "organization", "configuration"]) {
       const element = document.getElementById(id);
       if (element) {
         observer.observe(element);
@@ -173,6 +179,9 @@ export function SettingsPage() {
                   organizationId={scopedOrganization.organizationId}
                   organizationName={scopedOrganization.name}
                 />
+              ) : null}
+              {isOrganizationAdmin && scopedOrganization ? (
+                <ConfigurationSection key={`cfg-${scopedOrganization.organizationId}`} organizationId={scopedOrganization.organizationId} />
               ) : null}
             </>
           ) : null}

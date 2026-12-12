@@ -6,6 +6,7 @@ import {
   requireBffFinancialWrite,
 } from "@/lib/server/bff-financial-write";
 import { normalizeEntryDetail } from "@/lib/financial/normalize-spring";
+import { isPendingApprovalResult } from "@/lib/approvals/types";
 
 type Params = { params: Promise<{ ledgerId: string }> };
 
@@ -52,6 +53,10 @@ export async function POST(request: Request, { params }: Params) {
   });
   if (result instanceof Response) {
     return result;
+  }
+  if (isPendingApprovalResult(result)) {
+    // Held for approval (ADR-0004): nothing is in the ledger yet.
+    return jsonNoStore(result, 202);
   }
   return jsonNoStore(normalizeEntryDetail(result as Parameters<typeof normalizeEntryDetail>[0]));
 }

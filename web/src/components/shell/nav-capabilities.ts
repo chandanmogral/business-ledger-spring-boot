@@ -53,6 +53,10 @@ const NAV_DEFINITIONS: Array<{
     },
   },
   {
+    capability: "nav.approvals",
+    item: { id: "approvals", label: "Approvals", shortLabel: "Approvals", href: "/approvals", group: "secondary" },
+  },
+  {
     capability: "nav.admin",
     item: { id: "admin", label: "Administration", shortLabel: "Admin", href: "/admin", group: "secondary" },
   },

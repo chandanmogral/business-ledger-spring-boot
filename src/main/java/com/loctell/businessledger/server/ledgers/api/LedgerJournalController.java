@@ -1,6 +1,8 @@
 package com.loctell.businessledger.server.ledgers.api;
 
+import com.loctell.businessledger.server.approvals.EntryApprovalService;
 import com.loctell.businessledger.server.ledger.JournalEntryService.EntryWithLines;
+import org.springframework.http.ResponseEntity;
 import com.loctell.businessledger.server.ledger.domain.JournalEntry;
 import com.loctell.businessledger.server.ledger.domain.JournalEntryLine;
 import com.loctell.businessledger.server.ledgers.LedgerJournalService;
@@ -130,13 +132,13 @@ public class LedgerJournalController {
     }
 
     @PostMapping(path = "/{ledgerId}/events", produces = MediaType.APPLICATION_JSON_VALUE)
-    public LedgerEntryResponse postEvent(
+    public ResponseEntity<Object> postEvent(
             @PathVariable UUID organizationId,
             @PathVariable UUID ledgerId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody PostLedgerEventRequest body) {
-        EntryWithLines result =
-                ledgerJournalService.postEvent(
+        LedgerJournalService.EventOutcome outcome =
+                ledgerJournalService.submitOrPostEvent(
                         currentUserProvider.requireUserId(),
                         organizationId,
                         ledgerId,
@@ -146,8 +148,16 @@ public class LedgerJournalController {
                         body.description(),
                         body.reference(),
                         idempotencyKey);
-        return entryPresenter.present(organizationId, result);
+        if (outcome instanceof LedgerJournalService.EventOutcome.Submitted submitted) {
+            // Held for approval (ADR-0004): nothing is in the ledger yet.
+            return ResponseEntity.accepted().body(new PendingApprovalResponse(true, submitted.submission()));
+        }
+        EntryWithLines result = ((LedgerJournalService.EventOutcome.Posted) outcome).entry();
+        return ResponseEntity.ok(entryPresenter.present(organizationId, result));
     }
+
+    /** Body of a 202 from {@code POST /events}: the entry waits for approval and is not in the ledger yet. */
+    public record PendingApprovalResponse(boolean pendingApproval, EntryApprovalService.SubmissionView submission) {}
 
     @PostMapping(path = "/transfers", produces = MediaType.APPLICATION_JSON_VALUE)
     public TransferResponse transfer(

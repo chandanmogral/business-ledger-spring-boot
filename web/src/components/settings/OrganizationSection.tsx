@@ -6,8 +6,6 @@ import styles from "./settings.module.css";
 
 type Configuration = {
   timezone: string;
-  ledgerLoggerEntryApprovalRequired: boolean;
-  entryApprovalEnforced: boolean;
   updatedAt: string | null;
 };
 
@@ -58,7 +56,7 @@ export function OrganizationSection({ organizationId, organizationName }: Props)
   const dirty =
     saved !== null &&
     draft !== null &&
-    (saved.timezone !== draft.timezone || saved.ledgerLoggerEntryApprovalRequired !== draft.ledgerLoggerEntryApprovalRequired);
+    saved.timezone !== draft.timezone;
 
   async function save() {
     if (!saved || !draft) {
@@ -67,9 +65,6 @@ export function OrganizationSection({ organizationId, organizationName }: Props)
     const change: Record<string, unknown> = {};
     if (draft.timezone !== saved.timezone) {
       change.timezone = draft.timezone;
-    }
-    if (draft.ledgerLoggerEntryApprovalRequired !== saved.ledgerLoggerEntryApprovalRequired) {
-      change.ledgerLoggerEntryApprovalRequired = draft.ledgerLoggerEntryApprovalRequired;
     }
     setBusy(true);
     setMessage(null);
@@ -122,34 +117,6 @@ export function OrganizationSection({ organizationId, organizationName }: Props)
               </p>
             </div>
           </div>
-
-          <hr className={styles.divider} />
-          <h3 className={styles.subheading}>Approvals</h3>
-          <div className={styles.toggleRow}>
-            <span className={styles.toggleText}>
-              <strong id="org-approval-label">Ledger logger entries need approval</strong>
-              <span className={styles.hint} id="org-approval-hint">
-                Entries posted by ledger loggers wait until a business admin of that business or an organization admin
-                approves them.
-              </span>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              className={styles.switch}
-              aria-checked={draft.ledgerLoggerEntryApprovalRequired}
-              aria-labelledby="org-approval-label"
-              aria-describedby="org-approval-hint org-approval-status"
-              disabled={busy}
-              onClick={() => setDraft({ ...draft, ledgerLoggerEntryApprovalRequired: !draft.ledgerLoggerEntryApprovalRequired })}
-            />
-          </div>
-          {draft.entryApprovalEnforced ? null : (
-            <p id="org-approval-status" className={styles.notice}>
-              <strong>Not active yet.</strong> This choice is saved now, but entries are not held for approval until the approval
-              flow is released. Ledger loggers can keep posting as before.
-            </p>
-          )}
 
           <div className={styles.actions}>
             <button type="button" className={styles.secondary} onClick={() => setDraft(saved)} disabled={!dirty || busy}>

@@ -14,6 +14,7 @@ import styles from "./LedgerWorkspace.module.css";
 import { formatDateOnly, validateDateRange } from "@/lib/dates";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { canPostLedgerEntry, canTransfer } from "@/lib/financial/write-capabilities";
+import { PendingSubmissionsTable } from "./PendingSubmissionsTable";
 
 const EVENT_TYPES = [
   "OPENING",
@@ -181,6 +182,7 @@ export function LedgerDetailWorkspace({ ledgerId }: Props) {
               Apply
             </button>
           </form>
+          <PendingSubmissionsTable ledgerId={ledgerId} scope={scope} />
           <h2 className={styles.sectionTitle}>Transactions</h2>
           {!history || history.entries.length === 0 ? (
             <EmptyState title="No transactions" description="Try another date range or activity." />

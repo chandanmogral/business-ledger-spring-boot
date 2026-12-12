@@ -116,7 +116,14 @@ export function sanitizePreferencesBody(raw: unknown) {
 
 /** Organization configuration. Organization admins only; Spring enforces this as well. */
 export function sanitizeOrganizationConfigurationBody(raw: unknown) {
-  const body = allowlist(raw, { timezone: "string", ledgerLoggerEntryApprovalRequired: "boolean" });
+  const body = allowlist(raw, {
+    timezone: "string",
+    ledgerLoggerEntryApprovalRequired: "boolean",
+    approvalApproverSource: "string",
+    approvalQuorum: "string",
+    approvalOrgAdminRequired: "boolean",
+    approvalOrgAdminOverride: "boolean",
+  });
   return body && Object.keys(body).length > 0 ? body : null;
 }
 
